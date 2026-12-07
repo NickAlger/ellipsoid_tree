@@ -1,9 +1,12 @@
-// Spatial queries against a family of ellipsoids
+// EllipsoidTree: spatial queries against a family of ellipsoids
 //
-// A tree over a family of ellipsoids answers "which ellipsoids intersect this query object?" for every object
+// An ellipsoid tree is a bounding volume hierarchy whose internal nodes are
+// ellipsoids. EllipsoidTree<Ellipsoid> indexes a family of ellipsoids and
+// answers "which ellipsoids intersect this query object?" for every object
 // type in the library. Here: a point query, a box query, and an ellipsoid
 // query against a jittered grid of anisotropic ellipsoids. Hit ellipsoids
-// are drawn in vermillion, queries in blue.
+// are drawn in vermillion, queries in blue, and the top three levels of node
+// ellipsoids in colors by depth.
 
 #include <algorithm>
 #include <cstdio>
@@ -49,7 +52,7 @@ int main()
             family.push_back(Ellipsoid{mu, R * Eigen::Vector2d(a * a, b * b).asDiagonal() * R.transpose()});
         }
     }
-    AABBTree tree(family);
+    EllipsoidTree tree(family); // EllipsoidTree<Ellipsoid>
 
     Eigen::Vector2d query_point(2.5, 2.0);
     AABB             query_box{Eigen::Vector2d(3.8, 0.2), Eigen::Vector2d(5.2, 1.3)};
@@ -66,7 +69,7 @@ int main()
 
     Plot2D fig;
     DrawTreeOptions opts;
-    opts.node_volumes = false;
+    opts.max_depth    = 2; // root and two levels of node ellipsoids
     opts.object_style = Style{colors::gray(), 1.0, with_alpha(colors::gray(), 0.15)};
     draw_tree(fig, tree, opts);
     const Style hit{colors::vermillion(), 1.6, with_alpha(colors::vermillion(), 0.3)};

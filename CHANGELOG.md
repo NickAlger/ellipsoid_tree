@@ -4,6 +4,79 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to adhere
 to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] — unreleased
+
+Trees are now bounding volume hierarchies named by the shape of their
+internal nodes — `AABBTree`, `BallTree` and `EllipsoidTree` — each generic
+over the leaf object type. This is a breaking release; see the migration
+table below and the design in `dev/DESIGN_bvh_families.md`.
+
+### Added
+- Ball and ellipsoid node families: `BallTree<Leaf>` and `EllipsoidTree<Leaf>`
+  alongside `AABBTree<Leaf>`, for leaves of type `Point`, `AABB`, `Ball`,
+  `Ellipsoid` or `Simplex`. Ellipsoid nodes are moment-matched to their leaves
+  and scaled to contain them exactly; ball nodes are centered on the node box.
+  Every node also keeps its padded AABB, which screens first.
+- `BuildOptions`: `fit` (`FitMode::from_leaves`, the default, or
+  `from_children` for O(n) fitting), `relative_padding` (default √ε),
+  `precompute` (per-leaf eigendecompositions and affine maps; default on),
+  `tau`, `shape_regularization`, `num_threads`.
+- `rescale(factor)` for trees of ellipsoids or balls: reuses the topology and
+  the precomputed eigendecompositions and refits only the node volumes.
+- `collision_pairs(A, B)` for any two trees, whatever their node families and
+  leaf types; `pick_batches` for any tree.
+- `Point` leaf type; `center()`, `scaled()`, `symmetric_eigen()`, and
+  `points_from_columns` / `boxes_from_columns` / `balls_from_columns` /
+  `ellipsoids_from_columns` / `simplices_from_mesh`.
+- Python: `et.AABBTree`, `et.BallTree`, `et.EllipsoidTree` take a list of
+  typed objects or a `from_points` / `from_boxes` / `from_balls` /
+  `from_ellipsoids` / `from_mesh` constructor; build options are keyword
+  arguments; `et.EllipsoidTree[et.Simplex]` names the compiled class.
+
+### Changed
+- Tree queries return exactly the brute-force result over `intersects`:
+  every cell is one kernel shared by `intersects` and the trees, and pruning
+  volumes are padded by `relative_padding * (||center||_inf + size)`, so
+  rounding never loses an exactly tangent pair.
+- An `Ellipsoid` is the set {x : (x−μ)ᵀ Σ⁻¹ (x−μ) ≤ 1}. `intersects` keeps an
+  optional trailing `tau` (default 1) that scales every ellipsoid argument.
+  Trees carry no τ after they are built.
+- The tree partition splits along the widest spread of the leaf centers
+  (not of the node box), so the topology depends only on the centers.
+- Ball-ellipsoid tests use a scale-free 1D dual of the point-to-ellipsoid
+  distance instead of the generalized eigensolver; ellipsoid-ellipsoid tests
+  try a separating hyperplane before Gilitschenski–Hanebeck.
+- `draw_tree` draws node volumes (boxes, circles or ellipses):
+  `DrawTreeOptions` fields are `leaf_volumes`, `node_volumes`, `node_boxes`,
+  `color_nodes_by_depth` and the matching styles.
+- `dev/` is tracked (design documents).
+
+### Migration
+
+| 0.3 | 0.4 |
+| --- | --- |
+| `Box` | `AABB` |
+| `aabb_tree.hpp`, raw `AABBTree(lo, hi)` | `bvh.hpp`, `BVH<AABB>(lo, hi)`; predicates take node indices |
+| `BoxTree(boxes)` / `BoxTree(lo, hi)` | `AABBTree<AABB>(boxes)` / `AABBTree(boxes_from_columns(lo, hi))` |
+| `BallTree(balls)` | `AABBTree<Ball>(balls)` (or `BallTree<Ball>` for ball nodes) |
+| `BallTree(points, zeros)` (point cloud) | `AABBTree<Point>(points)` or `BallTree<Point>(points)` |
+| `EllipsoidTree(ellipsoids, tau)` | `AABBTree<Ellipsoid>(ellipsoids, opts)` with `opts.tau = tau` (or `EllipsoidTree<Ellipsoid>`) |
+| `SimplexTree(vertices, cells)` | `AABBTree(simplices_from_mesh(vertices, cells))` |
+| `tree.collisions(q, tau)` | `tree.collisions(scaled(q, tau))` against a tree built (or rescaled) at the scale you want |
+| `EllipsoidTree::rebuild(tau)`, `tau()` | `rescale(factor)`; `object(i)` is the scaled ellipsoid |
+| `exact_ellipsoid_pruning` | removed (node tests are always exact and padded) |
+| `intersects(p, X)` with a raw vector `p` | `intersects(Point{p}, X)`; tree queries still accept raw vectors |
+| `bounding_box(E, tau)` | `bounding_box(E)` (tau still optional) |
+| `Plot2D::add(E, tau, style)` | `Plot2D::add(E, style)` |
+| `pick_ellipsoid_batches(tree, ...)` | `pick_batches(tree, ...)` |
+| `tree_cut(const AABBTree&, k)` | `tree_cut(tree.bvh(), k)` (any family) |
+| `SimplexMesh::cells_intersecting(E, tau)` | `cells_intersecting(scaled(E, tau))` |
+| Python `et.Box`, `et.BoxTree`, `et.SimplexTree` | `et.AABB`, `et.AABBTree.from_boxes`, `et.AABBTree.from_mesh` |
+| Python `et.EllipsoidTree(mus, Sigmas, tau)` | `et.AABBTree.from_ellipsoids(mus, Sigmas, tau=tau)` (or `et.EllipsoidTree...`) |
+| Python `et.intersects(p_array, X)` | `et.intersects(et.Point(p_array), X)` |
+
+[0.4.0]: https://github.com/NickAlger/ellipsoid_tree/releases/tag/v0.4.0
+
 ## [0.3.0] — 2026-08-18
 
 ### Added

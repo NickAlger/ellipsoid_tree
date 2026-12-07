@@ -88,18 +88,18 @@ int main()
          std::sin(th),  std::cos(th);
     Ellipsoid E{Eigen::Vector2d(0.55, 0.45),
                 R * Eigen::Vector2d(0.09, 0.004).asDiagonal() * R.transpose()};
-    std::vector<int> hit_cells = mesh.cells_intersecting(E, 1.0);
+    std::vector<int> hit_cells = mesh.cells_intersecting(E);
     std::printf("the ellipsoid intersects %d of %d cells\n",
                 static_cast<int>(hit_cells.size()), mesh.num_cells());
 
     Plot2D fig;
     DrawTreeOptions base;
-    base.node_boxes   = false;
+    base.node_volumes = false;
     base.object_style = Style{colors::gray(), 0.7, colors::transparent()};
     draw_tree(fig, mesh.cell_tree(), base);
     draw_elements(fig, mesh.cell_tree(), hit_cells,
                   Style{colors::vermillion(), 1.2, with_alpha(colors::vermillion(), 0.35)});
-    fig.add(E, 1.0, Style{colors::blue(), 2.0, colors::transparent()});
+    fig.add(E, Style{colors::blue(), 2.0, colors::transparent()});
     for ( int ii = 0; ii < 3; ++ii )
     {
         fig.add_marker(interior.col(ii), 4.0, Style{colors::transparent(), 0.0, colors::blue()});

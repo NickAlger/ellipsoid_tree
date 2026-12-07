@@ -1,9 +1,10 @@
 # ellipsoid_tree
 
-**Exact intersection tests for ellipsoids and friends.**
+**Exact intersection tests and bounding volume hierarchies for ellipsoids and friends.**
 Points, boxes, balls, ellipsoids, and simplices in R^d; single pairs,
-tree-accelerated queries, and tree-vs-tree sweeps. Header-only C++17 with
-Python bindings; Eigen is the only dependency.
+tree-accelerated queries, and tree-vs-tree sweeps, with box, ball or
+ellipsoid tree nodes. Header-only C++17 with Python bindings; Eigen is the
+only dependency.
 
 [![CI](https://github.com/NickAlger/ellipsoid_tree/actions/workflows/ci.yml/badge.svg)](https://github.com/NickAlger/ellipsoid_tree/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-API%20reference-blue)](https://nickalger.github.io/ellipsoid_tree/)
@@ -24,15 +25,19 @@ dimension-generic.*
 
 ellipsoid_tree is organized around a small closed system:
 
-**Objects.** Five geometric types — `point`, `Box`, `Ball`, `Ellipsoid`,
+**Objects.** Five geometric types — `Point`, `AABB`, `Ball`, `Ellipsoid`,
 `Simplex`. A `Simplex` may be
 lower-dimensional (a point, segment, or triangle embedded in R^d). Two more
 types participate as queries only: `Segment` and `Halfspace`.
 
-**Trees over each type.** `BoxTree`, `BallTree`, `EllipsoidTree`, and
-`SimplexTree` index a family of objects for logarithmic-time queries
-(`SimplexMesh` adds mesh connectivity on top of a cell tree; a point cloud
-is a `BallTree` with zero radii).
+**Trees named by their nodes.** A tree is a bounding volume hierarchy, named
+(as in the literature) by the shape of its internal nodes: `AABBTree<Leaf>`,
+`BallTree<Leaf>` and `EllipsoidTree<Leaf>`, each over leaves of any object
+type — so `BallTree<Point>` is the classical ball tree and
+`EllipsoidTree<Ellipsoid>` an ellipsoid tree over ellipsoids. All of them
+share one heap-layout topology and one set of traversal algorithms; only the
+per-node volumes differ. (`SimplexMesh` adds mesh connectivity on top of an
+`AABBTree<Simplex>`.)
 
 **Intersections at three levels**, all built from one table of exact
 pairwise tests:
@@ -41,7 +46,7 @@ pairwise tests:
 | --- | --- | --- |
 | object × object | `intersects(A, B)` | one exact test |
 | tree × object | `tree.collisions(B)` | every member of a family intersecting `B` |
-| tree × tree | `collision_pairs(T1, T2)` | every intersecting pair between two families, in one simultaneous descent of both trees |
+| tree × tree | `collision_pairs(T1, T2)` | every intersecting pair between two families, in one simultaneous descent of both trees (of any node and leaf types) |
 
 The diagonal of the third level is self-collision
 (`tree.self_collision_pairs()`), which yields the overlap graph of a family:
@@ -55,12 +60,12 @@ The algorithm behind each cell of `intersects` (all exact; solver-backed
 cells to documented tolerance). See the
 [visual gallery of every pair](docs/examples/intersections_gallery.md).
 
-| ∩ | point | `Box` | `Ball` | `Ellipsoid` | `Simplex` |
+| ∩ | `Point` | `AABB` | `Ball` | `Ellipsoid` | `Simplex` |
 | --- | --- | --- | --- | --- | --- |
-| **point** | — | coordinate bounds | distance | Mahalanobis test (LDLT) | barycentric solve |
-| **`Box`** | | interval overlap | clamped closest point | projected coordinate-descent QP | phase-I LP |
-| **`Ball`** | | | center distance | Gilitschenski–Hanebeck with Σ = r²I | face-enumeration projection (Euclidean) |
-| **`Ellipsoid`** | | | | generalized eigenproblem + 1D minimization (Gilitschenski–Hanebeck) | face-enumeration projection in the Σ⁻¹ metric |
+| **`Point`** | equality | coordinate bounds | distance | Mahalanobis test (principal axes) | affine coordinates |
+| **`AABB`** | | interval overlap | clamped closest point | projected coordinate-descent QP | phase-I LP |
+| **`Ball`** | | | center distance | 1D dual of the point-to-ellipsoid distance | face-enumeration projection (Euclidean) |
+| **`Ellipsoid`** | | | | separating hyperplane, then eigenproblem + 1D minimization (Gilitschenski–Hanebeck) | face-enumeration projection in the Σ⁻¹ metric |
 | **`Simplex`** | | | | | phase-I LP (convex hull vs convex hull) |
 
 Query-only columns: a `Segment` is tested by the slab method (box),
@@ -68,11 +73,22 @@ projection (ball), a 1D quadratic (ellipsoid), or coordinate intervals
 (simplex); a `Halfspace` is a closed-form support-function comparison
 against everything.
 
-Conventions: ellipsoids are E(τ) = {x : (x−μ)ᵀ Σ⁻¹ (x−μ) ≤ τ²} with Σ
-symmetric positive definite and the scale τ passed at call time. All objects
-are solid and closed, so touching counts as intersecting. Tree queries prune
-conservatively (an ellipsoid query uses a bounding-box test and then the
-exact ellipsoid-box QP on survivors), so acceleration never changes answers.
+Conventions: an `Ellipsoid` is the set {x : (x−μ)ᵀ Σ⁻¹ (x−μ) ≤ 1} with Σ
+symmetric positive definite; an optional trailing τ in `intersects` scales
+every ellipsoid argument (Σ ← τ²Σ, as `scaled(E, τ)` does). All objects are
+solid and closed, so touching counts as intersecting. Each cell is one
+kernel shared by `intersects` and the trees, and every volume used only for
+pruning is padded by a relative √ε, so tree queries return exactly what a
+brute-force loop over `intersects` returns — exact tangencies included.
+
+**Node families.** Box nodes are exact unions (min/max), cheapest to test and
+the default choice. Ball and ellipsoid nodes are fitted around their leaves
+(by default from all leaves under the node; `FitMode::from_children` merges
+child volumes instead for O(n) fitting), and every node also keeps its box,
+which screens first. Ellipsoid nodes are moment-matched to their leaves and
+scaled to contain them exactly. Trees of ellipsoids or balls can be resized
+cheaply: `tree.rescale(factor)` keeps the topology and eigendecompositions
+and refits only the node volumes.
 
 ## Beyond intersections
 
@@ -82,7 +98,8 @@ exact ellipsoid-box QP on survivors), so acceleration never changes answers.
   [mesh × mesh](docs/examples/mesh_mesh.md) queries.
 - **Supporting cast**: k-nearest-neighbor `KDTree`, axis-alternating
   `geometric_sort`, greedy non-overlapping
-  [ellipsoid batch picking](docs/examples/batch_picking.md).
+  [batch picking](docs/examples/batch_picking.md) for the objects of any tree,
+  and box-forest summaries of trees (`tree_cut`, `forest_query`).
 - **Optional zero-dependency 2D visualization** (`ellipsoid_tree/plot2d.hpp`):
   SVG and PNG figures of objects, trees, queries, and CG1 fields. Every
   figure in the documentation is drawn with it.
@@ -94,11 +111,16 @@ exact ellipsoid-box QP on survivors), so acceleration never changes answers.
 using namespace ellipsoid_tree;
 
 Ellipsoid A{mu_a, Sigma_a}, B{mu_b, Sigma_b};
-bool overlap = intersects(A, B, /*tau=*/1.0);
+bool overlap = intersects(A, B);              // optional: intersects(A, B, tau)
 
-EllipsoidTree tree(family_of_ellipsoids, /*tau=*/1.0);
+AABBTree tree(family_of_ellipsoids);          // AABBTree<Ellipsoid>; or BallTree, EllipsoidTree
 std::vector<int> hits = tree.collisions(some_box);
-auto batches = pick_ellipsoid_batches(tree);
+auto batches = pick_batches(tree);
+
+BuildOptions opts;
+opts.tau = 2.0;                               // enlarge every ellipsoid at build time
+EllipsoidTree big(family_of_ellipsoids, opts);
+big.rescale(0.5);                             // ... and shrink them again, cheaply
 ```
 
 ## Installing
@@ -116,7 +138,11 @@ as fallback when building this repo standalone.
 
 **Python** — `pip install ellipsoid-tree` (or `pip install git+https://github.com/NickAlger/ellipsoid_tree`)
 builds the `ellipsoid_tree` module via scikit-build-core; points are rows (`(n, d)`
-arrays, scipy-style), and figures render inline in Jupyter. Alternatively,
+arrays, scipy-style), and figures render inline in Jupyter. You pick the tree type
+by its class and the leaf type by what you pass in:
+`et.EllipsoidTree([et.Simplex(V0), ...])`, `et.BallTree.from_points(X)`,
+`et.AABBTree.from_ellipsoids(mus, Sigmas, tau=2.0)`, and `et.collision_pairs(A, B)`
+for any two trees. Alternatively,
 build the module without pip via
 `cmake -B build -DELLIPSOID_TREE_BUILD_PYTHON=ON && cmake --build build --target ellipsoid_tree_python`.
 For a worked walkthrough, see the [Python quickstart notebook](examples/python_batch_picking.ipynb).
@@ -139,7 +165,7 @@ actual output, and the figures it draws, which are regenerated from the code by
 
 - [Pairwise intersection tests, visually](docs/examples/intersections_gallery.md)
 - [Which points of a cloud does an ellipsoid cover?](docs/examples/point_cloud.md)
-- [EllipsoidTree spatial queries](docs/examples/ellipsoid_tree_queries.md)
+- [EllipsoidTree: spatial queries against a family of ellipsoids](docs/examples/ellipsoid_tree_queries.md)
 - [Batch picking](docs/examples/batch_picking.md)
 - [SimplexMesh: location, closest points, mesh × ellipsoid](docs/examples/mesh_queries.md)
 - [Mesh vs mesh cell pairs](docs/examples/mesh_mesh.md)

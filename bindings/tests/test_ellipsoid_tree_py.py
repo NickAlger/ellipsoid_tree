@@ -38,13 +38,13 @@ def test_pairwise_intersects_known_cases():
     # Thin diagonal ellipsoid vs corner box: bounding boxes overlap, exact test says no
     S = rot(np.pi / 4) @ np.diag([1.6**2, 0.12**2]) @ rot(np.pi / 4).T
     E = et.Ellipsoid(np.zeros(2), S)
-    box = et.Box(np.array([0.75, -1.2]), np.array([1.35, -0.6]))
-    assert et.intersects(et.bounding_box(E, tau=1.0), box)
-    assert not et.intersects(box, E, tau=1.0)
+    box = et.AABB(np.array([0.75, -1.2]), np.array([1.35, -0.6]))
+    assert et.intersects(et.bounding_box(E), box)
+    assert not et.intersects(box, E)
 
     tri = et.Simplex(np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]))
-    assert et.intersects(np.array([0.2, 0.2]), tri)
-    assert not et.intersects(np.array([0.8, 0.8]), tri)
+    assert et.intersects(et.Point(np.array([0.2, 0.2])), tri)
+    assert not et.intersects(et.Point(np.array([0.8, 0.8])), tri)
     assert et.intersects(tri, et.Halfspace(np.array([1.0, 0.0]), 0.5))
 
 
@@ -57,44 +57,124 @@ def test_point_in_ellipsoid_matches_numpy():
     for _ in range(200):
         p = rng.normal(size=2)
         expected = (p - mu) @ Sinv @ (p - mu) <= 1.0
-        assert et.intersects(p, E, tau=1.0) == expected
+        assert et.intersects(et.Point(p), E) == expected
+        # tau scales the ellipsoid: E(tau) = scaled(E, tau)
+        assert et.intersects(et.Point(p), E, tau=1.5) == et.intersects(et.Point(p), et.scaled(E, 1.5))
 
 
-def test_ellipsoid_tree_matches_brute_force():
+def random_objects(kind, n, d, rng):
+    centers = rng.normal(scale=1.5, size=(n, d))
+    if kind == "points":
+        return centers
+    if kind == "boxes":
+        w = np.abs(rng.normal(scale=0.2, size=(n, d))) + 0.05
+        return centers - w, centers + w
+    if kind == "balls":
+        return centers, rng.uniform(0.05, 0.5, size=n)
+    if kind == "ellipsoids":
+        Sigmas = np.empty((n, d, d))
+        for ii in range(n):
+            A = rng.normal(size=(d, d))
+            Sigmas[ii] = 0.03 * (A @ A.T + 0.1 * np.eye(d))
+        return centers, Sigmas
+    vertices = rng.normal(scale=1.5, size=(3 * n, d))
+    cells = np.arange(3 * n, dtype=np.int32).reshape(n, 3)
+    vertices[cells[:, 1:]] = vertices[cells[:, :1]] + 0.4 * rng.normal(size=(n, 2, d))
+    return vertices, cells
+
+
+def build(family, kind, data, **options):
+    make = {"points": family.from_points, "boxes": family.from_boxes, "balls": family.from_balls,
+            "ellipsoids": family.from_ellipsoids, "mesh": family.from_mesh}[kind]
+    return make(*data, **options) if isinstance(data, tuple) else make(data, **options)
+
+
+KINDS = ["points", "boxes", "balls", "ellipsoids", "mesh"]
+FAMILIES = [et.AABBTree, et.BallTree, et.EllipsoidTree]
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_tree_class_matches_brute_force(family, kind):
     rng = np.random.default_rng(1)
-    n, d = 40, 2
-    mus = rng.normal(size=(n, d))
-    Sigmas = np.empty((n, d, d))
-    for ii in range(n):
-        R = rot(rng.uniform(0, np.pi))
-        Sigmas[ii] = R @ np.diag([0.05, 0.01]) @ R.T
-    tree = et.EllipsoidTree(mus, Sigmas, tau=1.0)
-    assert len(tree) == n
+    d = 2
+    tree = build(family, kind, random_objects(kind, 40, d, rng))
+    assert isinstance(tree, family)
+    assert not isinstance(tree, et.AABBTree if family is not et.AABBTree else et.BallTree)
+    assert len(tree) == 40 and tree.dim == d
+    assert repr(tree).startswith(family.__name__ + "[")
 
-    query = et.Ellipsoid(np.array([0.2, 0.1]), np.diag([0.3, 0.05]))
-    hits = sorted(tree.collisions(query))
-    brute = [ii for ii in range(n)
-             if et.intersects(tree.object(ii), query, tau=1.0)]
-    assert hits == brute
+    queries = [
+        et.Point(rng.normal(size=d)),
+        et.AABB(np.array([-0.5, -0.5]), np.array([0.4, 0.6])),
+        et.Ball(rng.normal(size=d), 0.7),
+        et.Ellipsoid(rng.normal(size=d), np.diag([0.5, 0.05])),
+        et.Simplex(rng.normal(size=(3, d))),
+        et.Segment(rng.normal(size=d), rng.normal(size=d)),
+        et.Halfspace(np.array([1.0, 0.2]), -0.5),
+    ]
+    for q in queries:
+        brute = [ii for ii in range(len(tree)) if et.intersects(q, tree.object(ii))]
+        assert sorted(tree.collisions(q)) == brute
+        first = tree.first_collision(q)
+        assert (first == -1) if not brute else (first in brute)
+    assert tree.collisions_batch(queries[2:3], num_threads=2) == [tree.collisions(queries[2])]
 
-    p = np.array([0.0, 0.0])
-    assert sorted(tree.collisions(p)) == [
-        ii for ii in range(n) if et.intersects(p, tree.object(ii), tau=1.0)]
+    p = rng.normal(size=d)
+    assert tree.collisions(p) == tree.collisions(et.Point(p))
+    pts = rng.normal(size=(5, d))
+    assert tree.point_collisions_batch(pts) == [tree.collisions(x) for x in pts]
 
+    brute_pairs = {(ii, jj) for ii in range(len(tree)) for jj in range(ii + 1, len(tree))
+                   if et.intersects(tree.object(ii), tree.object(jj))}
+    assert set(tree.self_collision_pairs()) == brute_pairs
+
+    # Build options never change results
+    other = build(family, kind, random_objects(kind, 40, d, np.random.default_rng(1)),
+                  fit="from_children", precompute=False, num_threads=1)
+    assert sorted(other.collisions(queries[3])) == sorted(tree.collisions(queries[3]))
+
+
+def test_typed_lists_subscripting_and_errors():
+    rng = np.random.default_rng(2)
+    balls = [et.Ball(c, 0.2) for c in rng.normal(size=(30, 3))]
+    tree = et.EllipsoidTree(balls)
+    assert type(tree) is et.EllipsoidTree[et.Ball]
+    assert isinstance(tree, et.EllipsoidTree)
+    assert et.BallTree[et.Simplex]([]).size == 0
+    tree_pts = et.AABBTree([et.Point(x) for x in rng.normal(size=(10, 2))])
+    assert type(tree_pts) is et.AABBTree[et.Point] and tree_pts.points.shape == (10, 2)
+    with pytest.raises(TypeError):
+        et.AABBTree(rng.normal(size=(10, 2)))  # arrays are ambiguous
     with pytest.raises(ValueError):
-        tree.collisions(p, 2.0)  # larger than the build tau
-    tree.rebuild(2.0)
-    assert tree.tau == 2.0
-    tree.collisions(p, 2.0)  # fine now
+        et.AABBTree([])  # nothing to infer the leaf type from
+    with pytest.raises(ValueError):
+        et.AABBTree(balls, fit="sideways")
+    with pytest.raises(IndexError):
+        tree.object(30)
+
+
+def test_build_tau_and_rescale():
+    rng = np.random.default_rng(3)
+    mus, Sigmas = random_objects("ellipsoids", 60, 2, rng)
+    tree = et.EllipsoidTree.from_ellipsoids(mus, Sigmas, tau=2.0)
+    assert np.allclose(tree.object(0).Sigma, 4.0 * Sigmas[0])
+    q = et.Ellipsoid(np.zeros(2), np.diag([0.3, 0.1]))
+    fresh = et.AABBTree.from_ellipsoids(mus, Sigmas, tau=0.5)
+    tree.rescale(0.25)
+    assert sorted(tree.collisions(q)) == sorted(fresh.collisions(q))
+    assert set(tree.self_collision_pairs()) == set(fresh.self_collision_pairs())
+    with pytest.raises(ValueError):
+        et.AABBTree.from_points(rng.normal(size=(5, 2)), tau=2.0)  # tau only for ellipsoid/ball leaves
 
 
 def test_point_cloud_coverage_matches_numpy():
     rng = np.random.default_rng(2)
     pts = rng.uniform(-1.5, 1.5, size=(80, 2))
-    cloud = et.BallTree(pts, np.zeros(80))
+    cloud = et.BallTree.from_points(pts)
     S = rot(-0.4) @ np.diag([1.1**2, 0.35**2]) @ rot(-0.4).T
     mu = np.array([0.1, -0.1])
-    covered = sorted(cloud.collisions(et.Ellipsoid(mu, S), tau=1.0))
+    covered = sorted(cloud.collisions(et.Ellipsoid(mu, S)))
     mask = np.einsum("nd,dk,nk->n", pts - mu, np.linalg.inv(S), pts - mu) <= 1.0
     assert covered == list(np.nonzero(mask)[0])
 
@@ -144,10 +224,10 @@ def test_mesh_location_eval_and_closest():
     assert np.allclose(cp, np.clip(outside, 0.0, 1.0), atol=1e-10)
 
     E = et.Ellipsoid(np.array([0.5, 0.5]), np.diag([0.02, 0.005]))
-    hit = sorted(mesh.cells_intersecting(E, tau=1.0))
+    hit = sorted(mesh.cells_intersecting(E))
     tri_of = lambda cc: et.Simplex(vertices[cells[cc]])
     brute = [cc for cc in range(mesh.num_cells)
-             if et.intersects(E, tri_of(cc), tau=1.0)]
+             if et.intersects(E, tri_of(cc))]
     assert hit == brute
 
 
@@ -159,38 +239,42 @@ def test_batches_partition_and_are_independent():
     for ii in range(n):
         R = rot(rng.uniform(0, np.pi))
         Sigmas[ii] = R @ np.diag([0.03, 0.008]) @ R.T
-    tree = et.EllipsoidTree(mus, Sigmas, tau=1.0)
+    tree = et.EllipsoidTree.from_ellipsoids(mus, Sigmas)
 
-    batches = et.pick_ellipsoid_batches(tree)
+    batches = et.pick_batches(tree)
     flat = sorted(ii for batch in batches for ii in batch)
     assert flat == list(range(n))
     for batch in batches:
         for aa in range(len(batch)):
             for bb in range(aa + 1, len(batch)):
-                assert not et.intersects(
-                    tree.object(batch[aa]), tree.object(batch[bb]), tau=1.0)
+                assert not et.intersects(tree.object(batch[aa]), tree.object(batch[bb]))
+    # Same objects in another tree type give the same batches
+    assert et.pick_batches(et.AABBTree.from_ellipsoids(mus, Sigmas)) == batches
+    assert et.pick_batches(tree, mus) == batches  # explicit anchors = centers
 
 
 def test_collision_pairs_between_trees():
     vertices, cells = unit_square_mesh(4)
-    sx_tree = et.SimplexTree(vertices, cells)
+    sx_tree = et.AABBTree.from_mesh(vertices, cells)
     mus = np.array([[0.2, 0.2], [0.8, 0.7], [2.5, 2.5]])
     Sigmas = np.tile(np.diag([0.01, 0.01]), (3, 1, 1))
-    e_tree = et.EllipsoidTree(mus, Sigmas, tau=1.0)
-
-    pairs = set(et.collision_pairs(sx_tree, e_tree))
     tri_of = lambda cc: et.Simplex(vertices[cells[cc]])
     brute = {(cc, jj) for cc in range(len(sx_tree)) for jj in range(3)
-             if et.intersects(e_tree.object(jj), tri_of(cc), tau=1.0)}
-    assert pairs == brute
-    assert all(jj != 2 for (_, jj) in pairs)  # the far ellipsoid touches nothing
+             if et.intersects(tri_of(cc), et.Ellipsoid(mus[jj], Sigmas[jj]))}
+    assert all(jj != 2 for (_, jj) in brute)  # the far ellipsoid touches nothing
+    for family in FAMILIES:
+        e_tree = family.from_ellipsoids(mus, Sigmas)
+        assert set(et.collision_pairs(sx_tree, e_tree)) == brute
+        assert {(b, a) for (a, b) in et.collision_pairs(e_tree, sx_tree)} == brute
+        assert set(et.SimplexMesh(vertices, cells).cell_ellipsoid_pairs(e_tree)) == brute
 
 
 def test_figure_and_drawing(tmp_path):
     fig = et.Figure()
     fig.add(et.Ellipsoid(np.zeros(2), np.diag([4.0, 1.0])),
-            tau=1.0, style=et.Style(fill=et.with_alpha(et.palette_color(0), 0.3)))
-    fig.add(et.Box(np.array([-1.0, -1.0]), np.array([1.0, 1.0])))
+            style=et.Style(fill=et.with_alpha(et.palette_color(0), 0.3)))
+    fig.add(et.AABB(np.array([-1.0, -1.0]), np.array([1.0, 1.0])))
+    fig.add(et.Point(np.array([0.5, 0.5])))
     svg = fig.to_svg()
     assert "<svg" in svg and "<ellipse" in svg
     assert fig._repr_svg_().startswith("<svg")
@@ -213,6 +297,11 @@ def test_figure_and_drawing(tmp_path):
     et.draw_cg1_field(fig2, mesh, vertices[:, 0].copy(), opts)
     et.draw_tree(fig2, mesh.cell_tree)
     assert "<polygon" in fig2.to_svg()
+    opts2 = et.DrawTreeOptions()
+    opts2.leaf_volumes = True
+    opts2.node_boxes = True
+    et.draw_tree(fig2, et.EllipsoidTree.from_points(vertices), opts2)
+    assert "<ellipse" in fig2.to_svg()
 
     kd = et.KDTree(np.random.default_rng(6).uniform(size=(30, 2)), block_size=1)
     fig3 = et.Figure()

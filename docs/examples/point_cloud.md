@@ -1,9 +1,9 @@
 # Which points of a cloud does an ellipsoid cover?
 
-A point cloud is a BallTree with zero radii: build the tree once, then ask
-which points lie inside a query ellipsoid. The broad phase prunes with the
-tree's boxes and the tiered exact ellipsoid-box test; the narrow phase is
-the Mahalanobis membership test. Covered points are drawn in vermillion.
+A ball tree over the points (BallTree<Point>, the classical ball tree):
+build it once, then ask which points lie inside a query ellipsoid. The
+broad phase prunes with each node's box and ball; the narrow phase is the
+Mahalanobis membership test. Covered points are drawn in vermillion.
 
 ## Program
 
@@ -27,7 +27,7 @@ int main()
     {
         points.col(ii) = Eigen::Vector2d(uniform(), uniform());
     }
-    BallTree cloud(points, Eigen::VectorXd::Zero(60));
+    BallTree cloud(points); // BallTree<Point>
 
     // A tilted ellipsoid: mu, Sigma = R diag(1.1^2, 0.35^2) R^T at -25 degrees
     const double th = -0.4363;
@@ -37,7 +37,7 @@ int main()
     Ellipsoid E{Eigen::Vector2d(0.1, -0.1),
                 R * Eigen::Vector2d(1.21, 0.1225).asDiagonal() * R.transpose()};
 
-    std::vector<int> covered = cloud.collisions(E, 1.0);
+    std::vector<int> covered = cloud.collisions(E);
     std::sort(covered.begin(), covered.end());
 
     std::printf("%d of %d points are covered by the ellipsoid:\n",
@@ -48,7 +48,7 @@ int main()
     }
 
     Plot2D fig;
-    fig.add(E, 1.0, Style{colors::blue(), 1.8, with_alpha(colors::blue(), 0.12)});
+    fig.add(E, Style{colors::blue(), 1.8, with_alpha(colors::blue(), 0.12)});
     for ( int ii = 0; ii < cloud.size(); ++ii )
     {
         fig.add_marker(points.col(ii), 3.0, Style{colors::transparent(), 0.0, colors::gray()});

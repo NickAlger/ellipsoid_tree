@@ -1,6 +1,6 @@
 # Batch picking: partition ellipsoids into non-overlapping groups
 
-pick_ellipsoid_batches partitions a family of ellipsoids into batches of
+pick_batches partitions a family of ellipsoids into batches of
 mutually non-intersecting members, considering candidates in farthest-point
 order so each batch spreads across the domain. This is the workhorse of
 point-spread-function probing: impulse responses with non-overlapping
@@ -39,9 +39,9 @@ int main()
             family.push_back(Ellipsoid{mu, R * Eigen::Vector2d(a * a, b * b).asDiagonal() * R.transpose()});
         }
     }
-    EllipsoidTree tree(family, /*tau=*/1.0);
+    AABBTree tree(family);
 
-    std::vector<std::vector<int>> batches = pick_ellipsoid_batches(tree);
+    std::vector<std::vector<int>> batches = pick_batches(tree);
     std::printf("%d ellipsoids were partitioned into %d batches with sizes:",
                 tree.size(), static_cast<int>(batches.size()));
     for ( const std::vector<int>& batch : batches )

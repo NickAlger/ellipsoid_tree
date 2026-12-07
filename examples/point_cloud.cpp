@@ -1,8 +1,9 @@
 // Which points of a cloud does an ellipsoid cover?
 //
-// Build a tree over the points once, then ask which points lie inside a
-// query ellipsoid. The broad phase prunes with the tree's boxes and the exact
-// ellipsoid-box test; the narrow phase is the Mahalanobis membership test. Covered points are drawn in vermillion.
+// A ball tree over the points (BallTree<Point>, the classical ball tree):
+// build it once, then ask which points lie inside a query ellipsoid. The
+// broad phase prunes with each node's box and ball; the narrow phase is the
+// Mahalanobis membership test. Covered points are drawn in vermillion.
 
 #include <algorithm>
 #include <cstdio>
@@ -23,7 +24,7 @@ int main()
     {
         points.col(ii) = Eigen::Vector2d(uniform(), uniform());
     }
-    AABBTree cloud(points); // AABBTree<Point>
+    BallTree cloud(points); // BallTree<Point>
 
     // A tilted ellipsoid: mu, Sigma = R diag(1.1^2, 0.35^2) R^T at -25 degrees
     const double th = -0.4363;
