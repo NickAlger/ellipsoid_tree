@@ -1,7 +1,6 @@
-// EllipsoidTree: spatial queries against a family of ellipsoids
+// Spatial queries against a family of ellipsoids
 //
-// An EllipsoidTree indexes a family of ellipsoids (at a fixed scale tau) and
-// answers "which ellipsoids intersect this query object?" for every object
+// A tree over a family of ellipsoids answers "which ellipsoids intersect this query object?" for every object
 // type in the library. Here: a point query, a box query, and an ellipsoid
 // query against a jittered grid of anisotropic ellipsoids. Hit ellipsoids
 // are drawn in vermillion, queries in blue.
@@ -50,10 +49,10 @@ int main()
             family.push_back(Ellipsoid{mu, R * Eigen::Vector2d(a * a, b * b).asDiagonal() * R.transpose()});
         }
     }
-    EllipsoidTree tree(family, /*tau=*/1.0);
+    AABBTree tree(family);
 
     Eigen::Vector2d query_point(2.5, 2.0);
-    Box             query_box{Eigen::Vector2d(3.8, 0.2), Eigen::Vector2d(5.2, 1.3)};
+    AABB             query_box{Eigen::Vector2d(3.8, 0.2), Eigen::Vector2d(5.2, 1.3)};
     Ellipsoid       query_ellipsoid{Eigen::Vector2d(1.0, 3.6),
                                     Eigen::Vector2d(0.49, 0.09).asDiagonal()};
 
@@ -67,7 +66,7 @@ int main()
 
     Plot2D fig;
     DrawTreeOptions opts;
-    opts.node_boxes   = false;
+    opts.node_volumes = false;
     opts.object_style = Style{colors::gray(), 1.0, with_alpha(colors::gray(), 0.15)};
     draw_tree(fig, tree, opts);
     const Style hit{colors::vermillion(), 1.6, with_alpha(colors::vermillion(), 0.3)};
@@ -77,7 +76,7 @@ int main()
     const Style q{colors::blue(), 2.0, with_alpha(colors::blue(), 0.12)};
     fig.add_marker(query_point, 5.0, Style{colors::transparent(), 0.0, colors::blue()});
     fig.add(query_box, q);
-    fig.add(query_ellipsoid, 1.0, q);
+    fig.add(query_ellipsoid, q);
     fig.save_svg("tree_queries.svg", 780);
     return 0;
 }

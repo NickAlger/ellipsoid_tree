@@ -57,7 +57,9 @@ public:
             throw std::invalid_argument("ellipsoid_tree::SimplexMesh: cells must have dim+1 vertices");
         }
 
-        cell_tree_ = SimplexTree(vertices_, cells_, num_threads);
+        BuildOptions opts;
+        opts.num_threads = num_threads;
+        cell_tree_ = AABBTree<Simplex>(simplices_from_mesh(vertices_, cells_), opts);
 
         // Boundary faces: sorted (dim)-tuples of vertex indices belonging to
         // exactly one cell.
@@ -96,7 +98,7 @@ public:
                 faces_(kk, ff) = boundary[ff][kk];
             }
         }
-        face_tree_ = SimplexTree(vertices_, faces_, num_threads);
+        face_tree_ = AABBTree<Simplex>(simplices_from_mesh(vertices_, faces_), opts);
 
         // kd-tree over the boundary vertices (for closest-point distance bounds)
         std::set<int> boundary_vertex_set;
@@ -133,9 +135,9 @@ public:
     /// Boundary-face vertex indices, shape (dim, num_boundary_faces).
     const Eigen::MatrixXi& boundary_faces() const { return faces_; }
     /// Underlying spatial index over the cells.
-    const SimplexTree& cell_tree() const          { return cell_tree_; }
+    const AABBTree<Simplex>& cell_tree() const          { return cell_tree_; }
     /// Underlying spatial index over the boundary faces.
-    const SimplexTree& boundary_face_tree() const { return face_tree_; }
+    const AABBTree<Simplex>& boundary_face_tree() const { return face_tree_; }
 
     // ------------------------------------------------------------------
     //  Point location
@@ -282,15 +284,16 @@ public:
     //  Ellipsoid queries against the cells
     // ------------------------------------------------------------------
 
-    /// Indices of the cells intersecting the ellipsoid E at scale tau.
-    std::vector<int> cells_intersecting( const Ellipsoid& E, double tau ) const
+    /// Indices of the cells intersecting the ellipsoid E.
+    std::vector<int> cells_intersecting( const Ellipsoid& E ) const
     {
-        return cell_tree_.collisions(E, tau);
+        return cell_tree_.collisions(E);
     }
 
-    /// All (cell, ellipsoid) collision pairs against an EllipsoidTree, via
-    /// dual-tree traversal.
-    std::vector<std::pair<int, int>> cell_ellipsoid_pairs( const EllipsoidTree& ellipsoids ) const
+    /// All (cell, ellipsoid) collision pairs against any tree of ellipsoids,
+    /// via dual-tree traversal.
+    template <class Volume>
+    std::vector<std::pair<int, int>> cell_ellipsoid_pairs( const ObjectTree<Ellipsoid, Volume>& ellipsoids ) const
     {
         return collision_pairs(cell_tree_, ellipsoids);
     }
@@ -308,8 +311,8 @@ private:
     Eigen::MatrixXd vertices_; // (dim, num_vertices)
     Eigen::MatrixXi cells_;    // (dim+1, num_cells)
     Eigen::MatrixXi faces_;    // (dim, num_boundary_faces)
-    SimplexTree     cell_tree_;
-    SimplexTree     face_tree_;
+    AABBTree<Simplex> cell_tree_;
+    AABBTree<Simplex> face_tree_;
     KDTree          boundary_kdtree_;
 };
 

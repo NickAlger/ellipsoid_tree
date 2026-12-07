@@ -37,9 +37,9 @@ TEST_CASE("Plot2D emits well-formed SVG with the expected elements")
 {
     Plot2D fig;
     fig.add(Ellipsoid{Eigen::Vector2d(0.0, 0.0), Eigen::Matrix2d(Eigen::Vector2d(4.0, 1.0).asDiagonal())},
-            1.0, Style{});
+            Style{});
     fig.add(Ball{Eigen::Vector2d(3.0, 1.0), 0.5}, Style{});
-    fig.add(Box{Eigen::Vector2d(-1.0, -1.0), Eigen::Vector2d(1.0, 1.0)}, Style{});
+    fig.add(AABB{Eigen::Vector2d(-1.0, -1.0), Eigen::Vector2d(1.0, 1.0)}, Style{});
     Eigen::MatrixXd tri(2, 3);
     tri << 0.0, 1.0, 0.0,
            0.0, 0.0, 1.0;
@@ -66,11 +66,11 @@ TEST_CASE("Plot2D geometry survives the world-to-canvas transform")
     // Fixed bounds and width make the scale exactly computable
     Plot2D fig;
     fig.axes(false);
-    fig.set_bounds(Box{Eigen::Vector2d(-5.0, -5.0), Eigen::Vector2d(5.0, 5.0)});
+    fig.set_bounds(AABB{Eigen::Vector2d(-5.0, -5.0), Eigen::Vector2d(5.0, 5.0)});
 
     // Axis-aligned ellipse with semi-axes 2 (x) and 1 (y)
     fig.add(Ellipsoid{Eigen::Vector2d(0.0, 0.0), Eigen::Matrix2d(Eigen::Vector2d(4.0, 1.0).asDiagonal())},
-            1.0, Style{});
+            Style{});
 
     const int width = 900;
     const std::string svg = fig.to_svg(width);
@@ -92,7 +92,7 @@ TEST_CASE("Plot2D geometry survives the world-to-canvas transform")
     R << std::cos(theta), -std::sin(theta),
          std::sin(theta),  std::cos(theta);
     Eigen::Matrix2d Sigma = R * Eigen::Vector2d(9.0, 1.0).asDiagonal() * R.transpose();
-    fig2.add(Ellipsoid{Eigen::Vector2d(1.0, 2.0), Sigma}, 1.0, Style{});
+    fig2.add(Ellipsoid{Eigen::Vector2d(1.0, 2.0), Sigma}, Style{});
     const std::string svg2 = fig2.to_svg(600);
     const size_t rpos = svg2.find("rotate(");
     REQUIRE(rpos != std::string::npos);
@@ -108,11 +108,11 @@ TEST_CASE("draw_tree renders objects and the AABB hierarchy")
     {
         objs[ii] = Ellipsoid{th::randn_vector(2, gen), 0.05 * th::random_spd(2, gen, 0.3, 3.0)};
     }
-    EllipsoidTree T(objs, 1.0);
+    AABBTree T(objs);
 
     Plot2D fig;
     DrawTreeOptions opts;
-    opts.leaf_boxes = true;
+    opts.leaf_volumes = true;
     draw_tree(fig, T, opts);
     const std::string svg = fig.to_svg();
 
@@ -134,7 +134,7 @@ TEST_CASE("draw_tree renders objects and the AABB hierarchy")
     {
         objs3[ii] = Ellipsoid{th::randn_vector(3, gen), th::random_spd(3, gen, 0.3, 3.0)};
     }
-    EllipsoidTree T3(objs3, 1.0);
+    AABBTree T3(objs3);
     Plot2D fig3;
     CHECK_THROWS_AS(draw_tree(fig3, T3), std::invalid_argument);
 }
@@ -172,8 +172,8 @@ TEST_CASE("draw_batches colors ellipsoids by batch")
     {
         objs[ii] = Ellipsoid{th::randn_vector(2, gen, 0.8), 0.03 * th::random_spd(2, gen, 0.3, 3.0)};
     }
-    EllipsoidTree T(objs, 1.0);
-    std::vector<std::vector<int>> batches = pick_ellipsoid_batches(T);
+    AABBTree T(objs);
+    std::vector<std::vector<int>> batches = pick_batches(T);
     REQUIRE(batches.size() >= 2);
 
     Plot2D fig;
@@ -202,17 +202,17 @@ TEST_CASE("draw_elements highlights query results")
         Eigen::VectorXd c = th::randn_vector(2, gen);
         objs[ii] = Simplex{(0.3 * th::randn_matrix(2, 3, gen)).colwise() + c};
     }
-    SimplexTree T(objs);
+    AABBTree T(objs);
     Ellipsoid q{Eigen::Vector2d(0.0, 0.0), 0.2 * Eigen::Matrix2d::Identity()};
-    std::vector<int> hits = T.collisions(q, 1.0);
+    std::vector<int> hits = T.collisions(q);
 
     Plot2D fig;
     DrawTreeOptions base;
-    base.node_boxes   = false;
+    base.node_volumes = false;
     base.object_style = Style{colors::light_gray(), 1.0, colors::transparent()};
     draw_tree(fig, T, base);
     draw_elements(fig, T, hits, Style{colors::vermillion(), 1.6, with_alpha(colors::vermillion(), 0.3)});
-    fig.add(q, 1.0, Style{colors::black(), 1.6, colors::transparent()});
+    fig.add(q, Style{colors::black(), 1.6, colors::transparent()});
 
     const std::string svg = fig.to_svg();
     CHECK(count_occurrences(svg, "<polygon") == 30 + static_cast<int>(hits.size()));
@@ -222,7 +222,7 @@ TEST_CASE("draw_elements highlights query results")
 TEST_CASE("axis tick labels reflect the physical extents")
 {
     Plot2D fig;
-    fig.set_bounds(Box{Eigen::Vector2d(0.0, 0.0), Eigen::Vector2d(10.0, 4.0)});
+    fig.set_bounds(AABB{Eigen::Vector2d(0.0, 0.0), Eigen::Vector2d(10.0, 4.0)});
     fig.add(Ball{Eigen::Vector2d(5.0, 2.0), 1.0}, Style{});
     const std::string svg = fig.to_svg();
 

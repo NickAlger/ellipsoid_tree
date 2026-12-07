@@ -52,6 +52,13 @@ bool boxes_overlap( const Eigen::Ref<const Eigen::VectorXd>& alo,
         && (blo.array() <= ahi.array()).all();
 }
 
+BuildOptions unpadded()
+{
+    BuildOptions opts;
+    opts.relative_padding = 0.0;
+    return opts;
+}
+
 } // namespace
 
 TEST_CASE("tree_cut: budget, coverage, edge cases")
@@ -61,7 +68,7 @@ TEST_CASE("tree_cut: budget, coverage, edge cases")
     {
         const auto [lo, hi] = clustered_boxes(
             d, 40, {Eigen::VectorXd::Zero(d)}, gen);
-        const AABBTree tree(lo, hi);
+        const BVH<AABB> tree(lo, hi, unpadded());
 
         for ( const int k : {1, 2, 7, 16, 200} )
         {
@@ -83,7 +90,7 @@ TEST_CASE("tree_cut: budget, coverage, edge cases")
     }
 
     // empty tree
-    const AABBTree empty_tree;
+    const BVH<AABB> empty_tree;
     CHECK(tree_cut(empty_tree, 8).empty());
 }
 
@@ -99,7 +106,7 @@ TEST_CASE("tree_cut: far-apart clusters get separate tight boxes")
         centers.push_back(c);
     }
     const auto [lo, hi] = clustered_boxes(d, 30, centers, gen);
-    const AABBTree tree(lo, hi);
+    const BVH<AABB> tree(lo, hi, unpadded());
 
     // k = 1: one huge box spanning ~200 in x
     const BoxForest f1 = tree_cut(tree, 1);
@@ -127,7 +134,7 @@ TEST_CASE("forest_query: matches brute force, sorted unique")
         far_center(0) = 30.0;
         const auto [lo, hi] = clustered_boxes(
             d, 60, {Eigen::VectorXd::Zero(d), far_center}, gen);
-        const AABBTree tree(lo, hi);
+        const BVH<AABB> tree(lo, hi, unpadded());
 
         // forest: a few random query boxes, one per region + one empty zone
         Eigen::MatrixXd flo(d, 3), fhi(d, 3);
@@ -162,7 +169,7 @@ TEST_CASE("forest_query: matches brute force, sorted unique")
     }
 
     // empty cases
-    const AABBTree empty_tree;
+    const BVH<AABB> empty_tree;
     BoxForest      empty_forest;
     empty_forest.lo.resize(2, 0);
     empty_forest.hi.resize(2, 0);

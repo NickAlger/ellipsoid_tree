@@ -271,24 +271,24 @@ TEST_CASE("SimplexMesh ellipsoid queries match brute force")
             {
                 V.col(kk) = vertices.col(cells(kk, cc));
             }
-            if ( intersects(E, Simplex{V}, tau) )
+            if ( intersects(scaled(E, tau), Simplex{V}) )
             {
                 brute.push_back(cc);
             }
         }
-        std::vector<int> got = mesh.cells_intersecting(E, tau);
+        std::vector<int> got = mesh.cells_intersecting(scaled(E, tau));
         std::sort(got.begin(), got.end());
         CHECK(got == brute);
     }
 
-    // Mesh x EllipsoidTree via dual traversal
+    // Mesh x tree of ellipsoids via dual traversal
     std::vector<Ellipsoid> family;
     for ( int ii = 0; ii < 40; ++ii )
     {
         family.push_back(Ellipsoid{Eigen::Vector2d(th::randn_vector(2, gen, 0.8)),
                                    0.02 * th::random_spd(2, gen, 0.3, 3.0)});
     }
-    EllipsoidTree T(family, 1.0);
+    AABBTree T(family);
     std::set<std::pair<int, int>> brute_pairs;
     for ( int cc = 0; cc < mesh.num_cells(); ++cc )
     {
@@ -299,7 +299,7 @@ TEST_CASE("SimplexMesh ellipsoid queries match brute force")
         }
         for ( int jj = 0; jj < T.size(); ++jj )
         {
-            if ( intersects(T.object(jj), Simplex{V}, 1.0) )
+            if ( intersects(T.object(jj), Simplex{V}) )
             {
                 brute_pairs.insert({cc, jj});
             }

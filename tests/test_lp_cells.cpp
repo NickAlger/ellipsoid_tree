@@ -118,7 +118,7 @@ double sat_margin_tet_tet_3d( const Eigen::MatrixXd& VA, const Eigen::MatrixXd& 
     return sat_margin(VA, VB, axes);
 }
 
-Eigen::MatrixXd box_corners( const Box& B )
+Eigen::MatrixXd box_corners( const AABB& B )
 {
     const int d = static_cast<int>(B.lo.size());
     Eigen::MatrixXd C(d, 1 << d);
@@ -132,7 +132,7 @@ Eigen::MatrixXd box_corners( const Box& B )
     return C;
 }
 
-double sat_margin_box_simplex( const Box& B, const Eigen::MatrixXd& VS )
+double sat_margin_box_simplex( const AABB& B, const Eigen::MatrixXd& VS )
 {
     const int d = static_cast<int>(B.lo.size());
     std::vector<Eigen::VectorXd> axes;
@@ -215,7 +215,7 @@ TEST_CASE("box-simplex against separating-axis ground truth, and corner-hull con
             Eigen::VectorXd c = th::randn_vector(d, gen);
             Eigen::VectorXd w = th::randn_vector(d, gen, 0.4).cwiseAbs()
                                 + Eigen::VectorXd::Constant(d, 0.1);
-            Box B{c - w, c + w};
+            AABB B{c - w, c + w};
             Eigen::MatrixXd VS = th::randn_matrix(d, d + 1, gen);
 
             const double margin = sat_margin_box_simplex(B, VS);
@@ -244,8 +244,8 @@ TEST_CASE("LP cells: containment, tangency, lower-dimensional and degenerate hul
     small_tri << -0.1, 0.1, 0.0,
                  -0.1, -0.1, 0.1;
     CHECK(intersects(Simplex{big}, Simplex{small_tri}));
-    CHECK(intersects(Box{Eigen::Vector2d(-1, -1), Eigen::Vector2d(1, 1)}, Simplex{small_tri}));
-    CHECK(intersects(Box{Eigen::Vector2d(-0.01, -0.01), Eigen::Vector2d(0.01, 0.01)}, Simplex{big}));
+    CHECK(intersects(AABB{Eigen::Vector2d(-1, -1), Eigen::Vector2d(1, 1)}, Simplex{small_tri}));
+    CHECK(intersects(AABB{Eigen::Vector2d(-0.01, -0.01), Eigen::Vector2d(0.01, 0.01)}, Simplex{big}));
 
     // Two triangles sharing exactly one vertex: touching counts
     Eigen::MatrixXd t1(2, 3), t2(2, 3);
@@ -285,7 +285,7 @@ TEST_CASE("LP cells: containment, tangency, lower-dimensional and degenerate hul
         const int d = 2 + (rep % 2);
         Eigen::MatrixXd V = th::randn_matrix(d, d + 1, gen);
         Eigen::VectorXd p = th::randn_vector(d, gen);
-        CHECK(intersects(Simplex{p}, Simplex{V}) == intersects(p, Simplex{V}));
+        CHECK(intersects(Simplex{p}, Simplex{V}) == intersects(Point{p}, Simplex{V}));
     }
 
     // Higher dimension sanity (d = 5): shared vertex vs far translation
@@ -309,20 +309,20 @@ TEST_CASE("tree wiring for the LP cells matches brute force")
         Eigen::VectorXd c = th::randn_vector(d, gen, 1.5);
         simplices[ii] = Simplex{(0.35 * th::randn_matrix(d, d + 1, gen)).colwise() + c};
     }
-    std::vector<Box> boxes(60);
+    std::vector<AABB> boxes(60);
     for ( int ii = 0; ii < 60; ++ii )
     {
         Eigen::VectorXd c = th::randn_vector(d, gen, 1.5);
         Eigen::VectorXd w = th::randn_vector(d, gen, 0.2).cwiseAbs()
                             + Eigen::VectorXd::Constant(d, 0.05);
-        boxes[ii] = Box{c - w, c + w};
+        boxes[ii] = AABB{c - w, c + w};
     }
-    SimplexTree TS(simplices);
-    BoxTree TX(boxes);
+    AABBTree<Simplex> TS(simplices);
+    AABBTree<AABB> TX(boxes);
 
     for ( int qq = 0; qq < 12; ++qq )
     {
-        Box qb = boxes[qq];
+        AABB qb = boxes[qq];
         std::vector<int> brute_box;
         for ( int ii = 0; ii < TS.size(); ++ii )
         {

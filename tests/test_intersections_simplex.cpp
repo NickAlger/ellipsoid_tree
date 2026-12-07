@@ -18,22 +18,22 @@ TEST_CASE("point-simplex via barycentric construction")
 
         // Interior point: nonnegative coordinates
         Eigen::VectorXd alpha = th::random_simplex_alpha(d + 1, gen);
-        CHECK(intersects(Eigen::VectorXd(S.V * alpha), S));
+        CHECK(intersects(Point{Eigen::VectorXd(S.V * alpha)}, S));
 
         // Outside point: one clearly negative coordinate, coordinates sum to 1
         Eigen::VectorXd beta = th::random_simplex_alpha(d + 1, gen);
         beta.tail(d) *= (1.2 / beta.tail(d).sum());
         beta(0) = -0.2;
-        CHECK(!intersects(Eigen::VectorXd(S.V * beta), S));
+        CHECK(!intersects(Point{Eigen::VectorXd(S.V * beta)}, S));
 
         // Near a face, on either side (avoids the razor-edge exact-zero case)
         Eigen::VectorXd gamma = th::random_simplex_alpha(d + 1, gen);
         gamma.tail(d) *= ((1.0 - 1e-6) / gamma.tail(d).sum());
         gamma(0) = 1e-6;
-        CHECK(intersects(Eigen::VectorXd(S.V * gamma), S));
+        CHECK(intersects(Point{Eigen::VectorXd(S.V * gamma)}, S));
         gamma.tail(d) *= ((1.0 + 1e-6) / gamma.tail(d).sum());
         gamma(0) = -1e-6;
-        CHECK(!intersects(Eigen::VectorXd(S.V * gamma), S));
+        CHECK(!intersects(Point{Eigen::VectorXd(S.V * gamma)}, S));
     }
 }
 
@@ -46,19 +46,19 @@ TEST_CASE("point in lower-dimensional simplex")
         Eigen::MatrixXd V = th::randn_matrix(3, 2, gen);
         Simplex S{V};
         Eigen::VectorXd mid = 0.5 * (V.col(0) + V.col(1));
-        CHECK(intersects(mid, S));
-        CHECK(intersects(Eigen::VectorXd(V.col(0)), S)); // endpoint
+        CHECK(intersects(Point{mid}, S));
+        CHECK(intersects(Point{Eigen::VectorXd(V.col(0))}, S)); // endpoint
 
         // Slightly off the segment: outside
         Eigen::VectorXd u = V.col(1) - V.col(0);
         Eigen::VectorXd n = th::randn_vector(3, gen);
         n -= (n.dot(u) / u.squaredNorm()) * u; // orthogonal to the segment
         n /= n.norm();
-        CHECK(!intersects(Eigen::VectorXd(mid + 1e-3 * n), S));
-        CHECK(intersects(Eigen::VectorXd(mid + 1e-12 * n), S)); // within tolerance
+        CHECK(!intersects(Point{Eigen::VectorXd(mid + 1e-3 * n)}, S));
+        CHECK(intersects(Point{Eigen::VectorXd(mid + 1e-12 * n)}, S)); // within tolerance
 
         // Beyond an endpoint along the segment direction: outside
-        CHECK(!intersects(Eigen::VectorXd(V.col(1) + 0.01 * u), S));
+        CHECK(!intersects(Point{Eigen::VectorXd(V.col(1) + 0.01 * u)}, S));
     }
 }
 
@@ -127,7 +127,7 @@ TEST_CASE("closest_point_in_box: metric version against grid, Euclidean is exact
         const int d = 2 + (rep % 2);
         Eigen::VectorXd c = th::randn_vector(d, gen);
         Eigen::VectorXd w = th::randn_vector(d, gen).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.2);
-        Box B{c - w, c + w};
+        AABB B{c - w, c + w};
         Eigen::VectorXd p = th::randn_vector(d, gen, 1.5);
         Eigen::MatrixXd M = th::random_spd(d, gen, 0.3, 3.0);
 
@@ -223,12 +223,12 @@ TEST_CASE("ellipsoid-simplex and box-ellipsoid containment cases")
         CHECK(intersects(big, small, 1.0));
 
         // Tiny ellipsoid strictly inside a box
-        Box B{inside - Eigen::VectorXd::Constant(d, 1.0),
+        AABB B{inside - Eigen::VectorXd::Constant(d, 1.0),
               inside + Eigen::VectorXd::Constant(d, 1.0)};
         CHECK(intersects(B, tiny, 1.0));
 
-        // Box strictly inside a large ellipsoid
-        Box B2{big.mu - Eigen::VectorXd::Constant(d, 0.01),
+        // AABB strictly inside a large ellipsoid
+        AABB B2{big.mu - Eigen::VectorXd::Constant(d, 0.01),
                big.mu + Eigen::VectorXd::Constant(d, 0.01)};
         CHECK(intersects(B2, big, 1.0));
     }
@@ -244,7 +244,7 @@ TEST_CASE("box-ellipsoid against grid, and the thin-diagonal-ellipsoid corner ca
         const int d = (rep % 3 == 0) ? 3 : 2;
         Eigen::VectorXd c = th::randn_vector(d, gen);
         Eigen::VectorXd w = th::randn_vector(d, gen).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.2);
-        Box B{c - w, c + w};
+        AABB B{c - w, c + w};
         Ellipsoid E{th::randn_vector(d, gen, 1.2), th::random_spd(d, gen, 0.2, 3.0)};
         const double tau = 0.6 + 0.12 * (rep % 6);
         const double t2 = tau * tau;
@@ -278,7 +278,7 @@ TEST_CASE("box-ellipsoid against grid, and the thin-diagonal-ellipsoid corner ca
     Eigen::Vector2d eigs(4.0, 0.01);
     Ellipsoid E{Eigen::Vector2d(0.0, 0.0),
                 R * eigs.asDiagonal() * R.transpose()};
-    Box corner_box{Eigen::Vector2d(1.0, -1.4), Eigen::Vector2d(1.4, -1.0)};
+    AABB corner_box{Eigen::Vector2d(1.0, -1.4), Eigen::Vector2d(1.4, -1.0)};
     CHECK(intersects(bounding_box(E, 1.0), corner_box)); // broad phase passes
     CHECK(!intersects(corner_box, E, 1.0));              // exact test rejects
 }

@@ -29,7 +29,7 @@ TEST_CASE("rasterizer: filled ball with antialiased edge on white background")
 {
     Plot2D fig;
     fig.axes(false);
-    fig.set_bounds(Box{Eigen::Vector2d(-1, -1), Eigen::Vector2d(1, 1)});
+    fig.set_bounds(AABB{Eigen::Vector2d(-1, -1), Eigen::Vector2d(1, 1)});
     // Radius chosen so the edge lands between pixel centers (0.5 would put it
     // exactly on a pixel boundary, leaving no fractionally covered pixels)
     fig.add(Ball{Eigen::Vector2d(0, 0), 0.47},
@@ -68,8 +68,8 @@ TEST_CASE("rasterizer: rotated thin ellipse fills along its major axis only")
 
     Plot2D fig;
     fig.axes(false);
-    fig.set_bounds(Box{Eigen::Vector2d(-2, -2), Eigen::Vector2d(2, 2)});
-    fig.add(Ellipsoid{Eigen::Vector2d(0, 0), Sigma}, 1.0,
+    fig.set_bounds(AABB{Eigen::Vector2d(-2, -2), Eigen::Vector2d(2, 2)});
+    fig.add(Ellipsoid{Eigen::Vector2d(0, 0), Sigma},
             Style{colors::transparent(), 0.0, Color{1, 0, 0, 1}});
 
     RenderedImage im = fig.render_rgb(400);
@@ -90,7 +90,7 @@ TEST_CASE("rasterizer: rotated thin ellipse fills along its major axis only")
 TEST_CASE("rasterizer: axis tick labels appear as dark pixels in the margin")
 {
     Plot2D fig;
-    fig.set_bounds(Box{Eigen::Vector2d(0, 0), Eigen::Vector2d(10, 4)});
+    fig.set_bounds(AABB{Eigen::Vector2d(0, 0), Eigen::Vector2d(10, 4)});
     fig.add(Ball{Eigen::Vector2d(5, 2), 1.0}, Style{});
     RenderedImage im = fig.render_rgb(700);
 
@@ -158,7 +158,7 @@ TEST_CASE("halfspace fill shades the feasible side in both backends")
 {
     Plot2D fig;
     fig.axes(false);
-    fig.set_bounds(Box{Eigen::Vector2d(-1, -1), Eigen::Vector2d(1, 1)});
+    fig.set_bounds(AABB{Eigen::Vector2d(-1, -1), Eigen::Vector2d(1, 1)});
     // {x : x <= 0.1}, feasible side shaded pure red
     fig.add(Halfspace{Eigen::Vector2d(1.0, 0.0), 0.1},
             Style{colors::black(), 2.0, Color{1, 0, 0, 1}});

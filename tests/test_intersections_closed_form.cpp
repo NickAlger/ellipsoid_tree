@@ -16,26 +16,26 @@ TEST_CASE("point-box and point-ball")
         const int d = 1 + (rep % 4);
         Eigen::VectorXd c  = th::randn_vector(d, gen);
         Eigen::VectorXd w  = th::randn_vector(d, gen).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.1);
-        Box B{c - w, c + w};
+        AABB B{c - w, c + w};
 
         // Interior point by construction
         Eigen::VectorXd t = th::randn_vector(d, gen).unaryExpr(
             [](double z) { return std::tanh(z); }); // in (-1, 1)
         Eigen::VectorXd p_in = c + w.cwiseProduct(t);
-        CHECK(intersects(p_in, B));
+        CHECK(intersects(Point{p_in}, B));
 
         // Pushed out along one coordinate
         Eigen::VectorXd p_out = p_in;
         const int kk = rep % d;
         p_out(kk) = c(kk) + 1.5 * w(kk);
-        CHECK(!intersects(p_out, B));
+        CHECK(!intersects(Point{p_out}, B));
 
         Ball ball{c, w.minCoeff()};
-        CHECK(intersects(c, ball));
+        CHECK(intersects(Point{c}, ball));
         Eigen::VectorXd dir = th::randn_vector(d, gen);
         dir /= dir.norm();
-        CHECK(intersects(Eigen::VectorXd(c + 0.99 * ball.radius * dir), ball));
-        CHECK(!intersects(Eigen::VectorXd(c + 1.01 * ball.radius * dir), ball));
+        CHECK(intersects(Point{Eigen::VectorXd(c + 0.99 * ball.radius * dir)}, ball));
+        CHECK(!intersects(Point{Eigen::VectorXd(c + 1.01 * ball.radius * dir)}, ball));
     }
 }
 
@@ -47,26 +47,26 @@ TEST_CASE("box-box overlap and separation")
         const int d = 1 + (rep % 4);
         Eigen::VectorXd cA = th::randn_vector(d, gen);
         Eigen::VectorXd wA = th::randn_vector(d, gen).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.1);
-        Box A{cA - wA, cA + wA};
+        AABB A{cA - wA, cA + wA};
 
         // B sharing the point cA (in both) -> overlap
         Eigen::VectorXd wB = th::randn_vector(d, gen).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.1);
         Eigen::VectorXd cB = cA + 0.9 * wB.cwiseProduct(th::randn_vector(d, gen).unaryExpr(
             [](double z) { return std::tanh(z); }));
-        Box B{cB - wB, cB + wB};
+        AABB B{cB - wB, cB + wB};
         CHECK(intersects(A, B));
         CHECK(intersects(B, A));
 
         // Shift B beyond the combined half-widths along one axis -> disjoint
         const int kk = rep % d;
-        Box B2 = B;
+        AABB B2 = B;
         const double shift = (A.hi(kk) - B2.lo(kk)) + 0.01;
         B2.lo(kk) += shift;
         B2.hi(kk) += shift;
         CHECK(!intersects(A, B2));
 
         // Exactly touching faces count as intersecting
-        Box B3 = B2;
+        AABB B3 = B2;
         B3.lo(kk) = A.hi(kk);
         B3.hi(kk) = A.hi(kk) + (B2.hi(kk) - B2.lo(kk));
         CHECK(intersects(A, B3));
@@ -75,7 +75,7 @@ TEST_CASE("box-box overlap and separation")
 
 TEST_CASE("box-ball at corners and faces")
 {
-    Box B{Eigen::Vector2d(0.0, 0.0), Eigen::Vector2d(1.0, 1.0)};
+    AABB B{Eigen::Vector2d(0.0, 0.0), Eigen::Vector2d(1.0, 1.0)};
     const double dist_to_corner = std::sqrt(2.0) * 0.5;
 
     Ball touching{Eigen::Vector2d(1.5, 1.5), dist_to_corner * 1.001};
@@ -116,10 +116,10 @@ TEST_CASE("halfspace support against brute force")
         const int d = 2 + (rep % 2);
         Eigen::VectorXd n = th::randn_vector(d, gen);
 
-        // Box: corners enumerated exactly by a 2-point-per-axis grid
+        // AABB: corners enumerated exactly by a 2-point-per-axis grid
         Eigen::VectorXd c = th::randn_vector(d, gen);
         Eigen::VectorXd w = th::randn_vector(d, gen).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.1);
-        Box B{c - w, c + w};
+        AABB B{c - w, c + w};
         double sB = th::grid_min_over_box([&](const Eigen::VectorXd& x) { return n.dot(x); },
                                           B.lo, B.hi, 2);
         CHECK(intersects(B, Halfspace{n, sB + 1e-9}));
@@ -164,8 +164,8 @@ TEST_CASE("halfspace support against brute force")
 
         // Point
         Eigen::VectorXd p = th::randn_vector(d, gen);
-        CHECK(intersects(p, Halfspace{n, n.dot(p) + 1e-12}));
-        CHECK(!intersects(p, Halfspace{n, n.dot(p) - 1e-9}));
+        CHECK(intersects(Point{p}, Halfspace{n, n.dot(p) + 1e-12}));
+        CHECK(!intersects(Point{p}, Halfspace{n, n.dot(p) - 1e-9}));
     }
 }
 
@@ -178,7 +178,7 @@ TEST_CASE("segment-box against dense parameter sampling")
         const int d = 2 + (rep % 2);
         Eigen::VectorXd c = th::randn_vector(d, gen);
         Eigen::VectorXd w = th::randn_vector(d, gen).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.2);
-        Box B{c - w, c + w};
+        AABB B{c - w, c + w};
         Segment S{th::randn_vector(d, gen, 2.0), th::randn_vector(d, gen, 2.0)};
 
         // Ground truth: distance from segment points to the box along a fine t-grid
@@ -237,6 +237,6 @@ TEST_CASE("segment-ball against dense parameter sampling")
 
         // Degenerate segment (a == b) behaves like a point
         Segment P{S.a, S.a};
-        CHECK(intersects(P, B) == intersects(S.a, B));
+        CHECK(intersects(P, B) == intersects(Point{S.a}, B));
     }
 }

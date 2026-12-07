@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// Random leaf objects and queries of every type, and brute-force checks of
+// tree queries against the free intersects() table.
+
+#include <algorithm>
+#include <random>
+#include <set>
+#include <utility>
+#include <vector>
+
+#include "doctest/doctest.h"
+#include "ellipsoid_tree/object_tree.hpp"
+#include "test_helpers.hpp"
+
+namespace tree_test_support {
+
+using namespace ellipsoid_tree;
+namespace th = test_helpers;
+
+inline std::vector<int> sorted( std::vector<int> v )
+{
+    std::sort(v.begin(), v.end());
+    return v;
+}
+
+inline std::set<std::pair<int, int>> as_set( const std::vector<std::pair<int, int>>& v )
+{
+    return std::set<std::pair<int, int>>(v.begin(), v.end());
+}
+
+// ---- one random object of each type, centered near the origin (spread ~1.5) ----
+
+template <class T> T random_object( int d, std::mt19937& gen, double scale = 1.0 );
+
+template <> inline Point random_object<Point>( int d, std::mt19937& gen, double )
+{
+    return Point{th::randn_vector(d, gen, 1.5)};
+}
+
+template <> inline AABB random_object<AABB>( int d, std::mt19937& gen, double scale )
+{
+    Eigen::VectorXd c = th::randn_vector(d, gen, 1.5);
+    Eigen::VectorXd w = scale * (th::randn_vector(d, gen, 0.2).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.05));
+    return AABB{c - w, c + w};
+}
+
+template <> inline Ball random_object<Ball>( int d, std::mt19937& gen, double scale )
+{
+    std::uniform_real_distribution<double> ur(0.05, 0.5);
+    return Ball{th::randn_vector(d, gen, 1.5), scale * ur(gen)};
+}
+
+template <> inline Ellipsoid random_object<Ellipsoid>( int d, std::mt19937& gen, double scale )
+{
+    return Ellipsoid{th::randn_vector(d, gen, 1.5), scale * scale * 0.05 * th::random_spd(d, gen, 0.1, 5.0)};
+}
+
+template <> inline Simplex random_object<Simplex>( int d, std::mt19937& gen, double scale )
+{
+    // Mostly full-dimensional; every fifth one lower-dimensional (d vertices).
+    std::uniform_int_distribution<int> pick(0, 4);
+    const int K = (pick(gen) == 0) ? d : d + 1;
+    Eigen::VectorXd c = th::randn_vector(d, gen, 1.5);
+    return Simplex{(scale * 0.4 * th::randn_matrix(d, K, gen)).colwise() + c};
+}
+
+template <> inline Segment random_object<Segment>( int d, std::mt19937& gen, double scale )
+{
+    Eigen::VectorXd a = th::randn_vector(d, gen, 1.5);
+    return Segment{a, a + scale * th::randn_vector(d, gen, 1.0)};
+}
+
+template <> inline Halfspace random_object<Halfspace>( int d, std::mt19937& gen, double )
+{
+    std::uniform_real_distribution<double> ur(-3.0, -1.0);
+    return Halfspace{th::randn_vector(d, gen), ur(gen)};
+}
+
+template <class T>
+std::vector<T> random_objects( int d, int n, std::mt19937& gen, double scale = 1.0 )
+{
+    std::vector<T> out;
+    out.reserve(n);
+    for ( int ii = 0; ii < n; ++ii )
+    {
+        out.push_back(random_object<T>(d, gen, scale));
+    }
+    return out;
+}
+
+// ---- brute-force checks ----
+
+// tree.collisions(q) must equal { i : intersects(q, tree.object(i)) } exactly,
+// and first_collision must return a member of that set (or -1).
+template <class Tree, class Query>
+void check_query( const Tree& tree, const Query& q )
+{
+    std::vector<int> brute;
+    for ( int ii = 0; ii < tree.size(); ++ii )
+    {
+        if ( intersects(q, tree.object(ii)) )
+        {
+            brute.push_back(ii);
+        }
+    }
+    CHECK(sorted(tree.collisions(q)) == brute);
+    const int first = tree.first_collision(q);
+    if ( brute.empty() )
+    {
+        CHECK(first == -1);
+    }
+    else
+    {
+        CHECK(std::binary_search(brute.begin(), brute.end(), first));
+    }
+}
+
+template <class Tree>
+void check_self_pairs( const Tree& tree )
+{
+    std::set<std::pair<int, int>> brute;
+    for ( int ii = 0; ii < tree.size(); ++ii )
+    {
+        for ( int jj = ii + 1; jj < tree.size(); ++jj )
+        {
+            if ( intersects(tree.object(ii), tree.object(jj)) )
+            {
+                brute.insert({ii, jj});
+            }
+        }
+    }
+    const std::vector<std::pair<int, int>> got = tree.self_collision_pairs();
+    CHECK(got.size() == brute.size()); // no duplicates
+    CHECK(as_set(got) == brute);
+}
+
+template <class TreeA, class TreeB>
+void check_pairs( const TreeA& A, const TreeB& B )
+{
+    std::set<std::pair<int, int>> brute;
+    for ( int ii = 0; ii < A.size(); ++ii )
+    {
+        for ( int jj = 0; jj < B.size(); ++jj )
+        {
+            if ( intersects(A.object(ii), B.object(jj)) )
+            {
+                brute.insert({ii, jj});
+            }
+        }
+    }
+    const std::vector<std::pair<int, int>> got = collision_pairs(A, B);
+    CHECK(got.size() == brute.size()); // no duplicates
+    CHECK(as_set(got) == brute);
+}
+
+// Calls fn(Leaf{}) for each leaf type.
+template <class Fn>
+void for_each_leaf_type( Fn&& fn )
+{
+    fn(Point{});
+    fn(AABB{});
+    fn(Ball{});
+    fn(Ellipsoid{});
+    fn(Simplex{});
+}
+
+// Calls fn(Query{}) for each query type.
+template <class Fn>
+void for_each_query_type( Fn&& fn )
+{
+    fn(Point{});
+    fn(AABB{});
+    fn(Ball{});
+    fn(Ellipsoid{});
+    fn(Simplex{});
+    fn(Segment{});
+    fn(Halfspace{});
+}
+
+// Build-option variants that must not change any result.
+inline std::vector<BuildOptions> option_variants()
+{
+    std::vector<BuildOptions> out(4);
+    out[1].precompute = false;
+    out[2].fit = FitMode::from_children;
+    out[3].num_threads = 1;
+    out[3].fit = FitMode::from_children;
+    out[3].precompute = false;
+    return out;
+}
+
+} // end namespace tree_test_support

@@ -35,12 +35,12 @@ SupportInterval support_ball( const Ball& B, const Eigen::VectorXd& n )
 // q_other(x) <= 1 must characterize membership in the second object, and
 // support_other must give its support interval along a direction.
 template <class QOther, class SupportOther>
-int classify_vs_ellipsoid( const Ellipsoid& A, double tau, const Box& other_bbox,
+int classify_vs_ellipsoid( const Ellipsoid& A, double tau, const AABB& other_bbox,
                            QOther&& q_other, SupportOther&& support_other,
                            std::mt19937& gen )
 {
     const int d = A.mu.size();
-    Box bA = bounding_box(A, tau);
+    AABB bA = bounding_box(A, tau);
     Eigen::VectorXd lo = bA.lo.cwiseMax(other_bbox.lo);
     Eigen::VectorXd hi = bA.hi.cwiseMin(other_bbox.hi);
     if ( !((lo.array() <= hi.array()).all()) )

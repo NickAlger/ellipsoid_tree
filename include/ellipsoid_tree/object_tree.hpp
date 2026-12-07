@@ -3,31 +3,28 @@
 // Part of ellipsoid_tree — https://github.com/NickAlger/ellipsoid_tree
 
 /// @file
-/// @brief Concrete spatial indexes over the geometric types: BoxTree, BallTree, EllipsoidTree, SimplexTree.
+/// @brief Spatial trees over leaf objects: AABBTree<Leaf>, BallTree<Leaf>,
+/// EllipsoidTree<Leaf>, named by the shape of their internal nodes and
+/// generic over the leaf type (Point, AABB, Ball, Ellipsoid, Simplex).
 ///
-/// Each is a thin façade over one shared pattern: contiguous element storage
-/// + an AABBTree over the elements' bounding boxes + broad-phase traversal +
-/// narrow-phase tests from the intersection table.
+/// Each is a thin class over ObjectTree<Leaf, Volume>: leaf storage (plus
+/// optional per-leaf precomputed data) and a BVH<Volume>. Queries descend the
+/// BVH, screening every node by its padded AABB and then by its family
+/// volume, and decide each surviving leaf with the exact kernel from
+/// intersections.hpp. Because the narrow phase is the same kernel that
+/// intersects() calls, tree.collisions(q) returns exactly
+/// { i : intersects(q, tree.object(i)) }.
 ///
-/// collisions(query [, tau]) returns the indices of elements intersecting the
-/// query (order unspecified). collisions_batch(...) runs many queries with
+/// collisions(query) returns the indices of objects intersecting the query
+/// (order unspecified); collisions_batch(...) runs many queries with
 /// parallel_for. collision_pairs(treeA, treeB) and self_collision_pairs() use
-/// dual-tree traversal.
-///
-/// Per-element data that the free predicates would recompute per call is
-/// hoisted at build time: EllipsoidTree stores each Sigma^{-1}, SimplexTree
-/// stores each affine-coordinate transform. Ellipsoid queries use tiered
-/// pruning: a cheap bounding-box test at every node, then (by default) the
-/// exact ellipsoid-box QP on survivors — toggle with exact_ellipsoid_pruning.
-///
-/// tau semantics: EllipsoidTree fixes tau for its elements at construction
-/// (leaf boxes depend on it). Queries default to that tau; passing a smaller
-/// tau is allowed (pruning stays conservative), a larger one throws — call
-/// rebuild(new_tau) instead. Trees of non-ellipsoid elements take tau
-/// explicitly on ellipsoid queries.
+/// dual-tree descent; the two trees may differ in node family and leaf type.
 
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
+#include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -35,931 +32,623 @@
 
 #include "ellipsoid_tree/geometry.hpp"
 #include "ellipsoid_tree/intersections.hpp"
-#include "ellipsoid_tree/aabb_tree.hpp"
+#include "ellipsoid_tree/bvh.hpp"
 #include "ellipsoid_tree/detail/parallel_for.hpp"
 
 namespace ellipsoid_tree {
 
 namespace detail {
 
-template <class NodePredicate, class Narrow>
-inline std::vector<int> tree_collisions( const AABBTree& tree, NodePredicate&& np, Narrow&& narrow )
+inline void require_unit_tau( const BuildOptions& opts, const char* who )
 {
-    std::vector<int> out;
-    tree.visit(np, [&]( int e )
+    if ( opts.tau != 1.0 )
     {
-        if ( narrow(e) )
-        {
-            out.push_back(e);
-        }
-        return true;
-    });
-    return out;
-}
-
-// Node predicates capture their query by value so the returned closures are
-// self-contained.
-inline auto point_node_pred( Eigen::VectorXd p )
-{
-    return [p = std::move(p)]( const auto& lo, const auto& hi )
-    { return (lo.array() <= p.array()).all() && (p.array() <= hi.array()).all(); };
-}
-
-inline auto box_node_pred( Box q )
-{
-    return [q = std::move(q)]( const auto& lo, const auto& hi )
-    { return (q.lo.array() <= hi.array()).all() && (lo.array() <= q.hi.array()).all(); };
-}
-
-inline auto ball_node_pred( Ball q )
-{
-    return [q = std::move(q)]( const auto& lo, const auto& hi )
-    {
-        Eigen::VectorXd closest = q.center.cwiseMax(lo.matrix()).cwiseMin(hi.matrix());
-        return (closest - q.center).squaredNorm() <= q.radius * q.radius;
-    };
-}
-
-inline auto segment_node_pred( Segment q )
-{
-    return [q = std::move(q)]( const auto& lo, const auto& hi )
-    { return intersects(q, Box{lo, hi}); };
-}
-
-inline auto halfspace_node_pred( Halfspace q )
-{
-    return [q = std::move(q)]( const auto& lo, const auto& hi )
-    { return intersects(Box{lo, hi}, q); };
-}
-
-// Tiered ellipsoid-query predicate: bounding-box reject first, then the
-// exact ellipsoid-box QP (with early exit at tau^2) on survivors.
-inline auto ellipsoid_node_pred( Ellipsoid q, double tau, bool exact )
-{
-    Box qbb = bounding_box(q, tau);
-    Eigen::MatrixXd Minv = inverse_spd(q.Sigma); // hoisted once per query
-    const double t2 = tau * tau;
-    return [q = std::move(q), qbb = std::move(qbb), Minv = std::move(Minv), t2, exact]
-           ( const auto& lo, const auto& hi )
-    {
-        if ( !((qbb.lo.array() <= hi.array()).all() && (lo.array() <= qbb.hi.array()).all()) )
-        {
-            return false;
-        }
-        if ( !exact )
-        {
-            return true;
-        }
-        BoxClosestPointOptions opts;
-        opts.stop_below = t2;
-        return closest_point_in_box(q.mu, Box{lo, hi}, Minv, opts).distance_squared <= t2;
-    };
-}
-
-// Batched queries, shared by all façades via CRTP.
-template <class Derived>
-struct TreeBatchQueries
-{
-    template <class Query>
-    std::vector<std::vector<int>> collisions_batch( const std::vector<Query>& queries,
-                                                    int num_threads = 0 ) const
-    {
-        const Derived& self = static_cast<const Derived&>(*this);
-        std::vector<std::vector<int>> out(queries.size());
-        parallel_for(0, static_cast<std::ptrdiff_t>(queries.size()),
-                     [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
-                     {
-                         for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
-                         {
-                             out[ii] = self.collisions(queries[ii]);
-                         }
-                     }, num_threads);
-        return out;
+        throw std::invalid_argument(std::string("ellipsoid_tree::") + who
+                                    + ": BuildOptions::tau applies only to Ellipsoid and Ball leaves");
     }
-
-    template <class Query>
-    std::vector<std::vector<int>> collisions_batch( const std::vector<Query>& queries,
-                                                    double tau, int num_threads = 0 ) const
-    {
-        const Derived& self = static_cast<const Derived&>(*this);
-        std::vector<std::vector<int>> out(queries.size());
-        parallel_for(0, static_cast<std::ptrdiff_t>(queries.size()),
-                     [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
-                     {
-                         for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
-                         {
-                             out[ii] = self.collisions(queries[ii], tau);
-                         }
-                     }, num_threads);
-        return out;
-    }
-
-    // Points as columns of a matrix.
-    std::vector<std::vector<int>> point_collisions_batch( const Eigen::Ref<const Eigen::MatrixXd>& points,
-                                                          int num_threads = 0 ) const
-    {
-        const Derived& self = static_cast<const Derived&>(*this);
-        std::vector<std::vector<int>> out(points.cols());
-        parallel_for(0, static_cast<std::ptrdiff_t>(points.cols()),
-                     [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
-                     {
-                         for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
-                         {
-                             out[ii] = self.collisions(points.col(ii));
-                         }
-                     }, num_threads);
-        return out;
-    }
-};
-
-template <class Narrow>
-inline std::vector<std::pair<int, int>> collect_pairs( const AABBTree& A, const AABBTree& B,
-                                                       Narrow&& narrow )
-{
-    std::vector<std::pair<int, int>> out;
-    visit_pairs(A, B,
-                []( const auto& la, const auto& ha, const auto& lb, const auto& hb )
-                { return (la.array() <= hb.array()).all() && (lb.array() <= ha.array()).all(); },
-                [&]( int ia, int ib )
-                {
-                    if ( narrow(ia, ib) )
-                    {
-                        out.emplace_back(ia, ib);
-                    }
-                    return true;
-                });
-    return out;
 }
 
-template <class Narrow>
-inline std::vector<std::pair<int, int>> collect_self_pairs( const AABBTree& T, Narrow&& narrow )
+inline void require_positive_tau( double tau, const char* who )
 {
-    std::vector<std::pair<int, int>> out;
-    visit_self_pairs(T,
-                     []( const auto& la, const auto& ha, const auto& lb, const auto& hb )
-                     { return (la.array() <= hb.array()).all() && (lb.array() <= ha.array()).all(); },
-                     [&]( int ia, int ib )
-                     {
-                         if ( narrow(ia, ib) )
-                         {
-                             out.emplace_back(std::min(ia, ib), std::max(ia, ib));
-                         }
-                         return true;
-                     });
-    return out;
+    if ( !(tau > 0.0) )
+    {
+        throw std::invalid_argument(std::string("ellipsoid_tree::") + who + ": tau must be positive");
+    }
 }
 
-} // end namespace detail
+/// Leaf storage per leaf type. Provides size(), dim(), object(i),
+/// with_leaf_ref(i, fn) (calls fn with the kernel view of leaf i), and
+/// prepare(opts) (validation, build-time scaling and precomputation).
+template <class Leaf> class LeafStore;
 
-
-// ------------------------------------------------------------------
-//  BoxTree
-// ------------------------------------------------------------------
-
-/// Spatial index over a collection of axis-aligned boxes.
-class BoxTree : public detail::TreeBatchQueries<BoxTree>
+template <>
+class LeafStore<Point>
 {
 public:
-    bool exact_ellipsoid_pruning = true; ///< Enable the exact ellipsoid-box test during node pruning (vs. bounding-box only).
-
-    /// Empty tree (indexes no boxes).
-    BoxTree() = default;
-
-    /// Index a collection of axis-aligned boxes, building an AABBTree over them.
-    explicit BoxTree( std::vector<Box> boxes )
-        : objects_(std::move(boxes))
+    LeafStore() = default;
+    explicit LeafStore( const Eigen::Ref<const Eigen::MatrixXd>& X ) : X_(X) {}
+    explicit LeafStore( const std::vector<Point>& pts )
     {
-        const int n = static_cast<int>(objects_.size());
-        const int d = (n > 0) ? static_cast<int>(objects_[0].lo.size()) : 0;
-        Eigen::MatrixXd lo(d, n);
-        Eigen::MatrixXd hi(d, n);
+        const int n = static_cast<int>(pts.size());
+        const int d = (n > 0) ? static_cast<int>(pts[0].x.size()) : 0;
+        X_.resize(d, n);
         for ( int ii = 0; ii < n; ++ii )
         {
-            if ( objects_[ii].lo.size() != d || objects_[ii].hi.size() != d )
+            if ( pts[ii].x.size() != d )
             {
-                throw std::invalid_argument("ellipsoid_tree::BoxTree: inconsistent box dimensions");
+                throw std::invalid_argument("ellipsoid_tree: inconsistent point dimensions");
             }
-            lo.col(ii) = objects_[ii].lo;
-            hi.col(ii) = objects_[ii].hi;
+            X_.col(ii) = pts[ii].x;
         }
-        aabb_.build(lo, hi);
     }
 
-    /// Index boxes given as columns of lower- and upper-corner matrices (dim x n).
-    BoxTree( const Eigen::Ref<const Eigen::MatrixXd>& lo,
-             const Eigen::Ref<const Eigen::MatrixXd>& hi )
-        : BoxTree([&]
-          {
-              std::vector<Box> boxes(lo.cols());
-              for ( int ii = 0; ii < lo.cols(); ++ii )
-              {
-                  boxes[ii] = Box{lo.col(ii), hi.col(ii)};
-              }
-              return boxes;
-          }())
-    {
-    }
+    int   size() const          { return static_cast<int>(X_.cols()); }
+    int   dim() const           { return static_cast<int>(X_.rows()); }
+    Point object( int ii ) const { return Point{X_.col(ii)}; }
+    /// The points as columns of a (dim, n) matrix.
+    const Eigen::MatrixXd& points() const { return X_; }
 
-    /// Number of indexed boxes.
-    int size() const { return static_cast<int>(objects_.size()); }
-    /// Spatial dimension of the indexed boxes.
-    int dim() const  { return aabb_.dim(); }
-    /// The ii-th indexed box.
-    const Box& object( int ii ) const           { return objects_[ii]; }
-    /// All indexed boxes, in index order.
-    const std::vector<Box>& objects() const     { return objects_; }
-    /// The underlying AABB tree over the elements' bounding boxes.
-    const AABBTree& tree() const                { return aabb_; }
+    void prepare( const BuildOptions& opts ) { require_unit_tau(opts, "tree of points"); }
 
-    /// Indices of the boxes containing the query point.
-    std::vector<int> collisions( const Eigen::Ref<const Eigen::VectorXd>& p ) const
-    {
-        return detail::tree_collisions(aabb_, detail::point_node_pred(p),
-            [&]( int e ) { return intersects(p, objects_[e]); });
-    }
-    /// Indices of the boxes intersecting the query box.
-    std::vector<int> collisions( const Box& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::box_node_pred(q),
-            [&]( int e ) { return intersects(objects_[e], q); });
-    }
-    /// Indices of the boxes intersecting the query ball.
-    std::vector<int> collisions( const Ball& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::ball_node_pred(q),
-            [&]( int e ) { return intersects(objects_[e], q); });
-    }
-    /// Indices of the boxes intersecting the query ellipsoid at scale tau.
-    std::vector<int> collisions( const Ellipsoid& q, double tau ) const
-    {
-        return detail::tree_collisions(aabb_,
-            detail::ellipsoid_node_pred(q, tau, exact_ellipsoid_pruning),
-            [&]( int e ) { return intersects(objects_[e], q, tau); });
-    }
-    /// Indices of the boxes intersecting the query simplex.
-    std::vector<int> collisions( const Simplex& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::box_node_pred(bounding_box(q)),
-            [&]( int e ) { return intersects(objects_[e], q); });
-    }
-    /// Indices of the boxes intersecting the query segment.
-    std::vector<int> collisions( const Segment& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::segment_node_pred(q),
-            [&]( int e ) { return intersects(q, objects_[e]); });
-    }
-    /// Indices of the boxes intersecting the query halfspace.
-    std::vector<int> collisions( const Halfspace& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::halfspace_node_pred(q),
-            [&]( int e ) { return intersects(objects_[e], q); });
-    }
-
-    /// Every intersecting pair within the family of boxes (the overlap graph).
-    std::vector<std::pair<int, int>> self_collision_pairs() const
-    {
-        return detail::collect_self_pairs(aabb_,
-            [&]( int ii, int jj ) { return intersects(objects_[ii], objects_[jj]); });
-    }
+    template <class Fn>
+    auto with_leaf_ref( int e, Fn&& fn ) const { return fn(PointRef{X_.col(e)}); }
 
 private:
-    std::vector<Box> objects_;
-    AABBTree         aabb_;
+    Eigen::MatrixXd X_;
 };
 
-
-// ------------------------------------------------------------------
-//  BallTree
-// ------------------------------------------------------------------
-
-/// Spatial index over a collection of balls.
-class BallTree : public detail::TreeBatchQueries<BallTree>
+template <>
+class LeafStore<AABB>
 {
 public:
-    bool exact_ellipsoid_pruning = true; ///< Enable the exact ellipsoid-box test during node pruning (vs. bounding-box only).
+    LeafStore() = default;
+    explicit LeafStore( std::vector<AABB> boxes ) : objects_(std::move(boxes)) {}
 
-    /// Empty tree (indexes no balls).
-    BallTree() = default;
+    int  size() const               { return static_cast<int>(objects_.size()); }
+    int  dim() const                { return objects_.empty() ? 0 : static_cast<int>(objects_[0].lo.size()); }
+    const AABB& object( int ii ) const { return objects_[ii]; }
+    const std::vector<AABB>& objects() const { return objects_; }
 
-    /// Index a collection of balls, building an AABBTree over their bounding boxes.
-    explicit BallTree( std::vector<Ball> balls )
-        : objects_(std::move(balls))
+    void prepare( const BuildOptions& opts )
     {
-        const int n = static_cast<int>(objects_.size());
-        const int d = (n > 0) ? static_cast<int>(objects_[0].center.size()) : 0;
-        Eigen::MatrixXd lo(d, n);
-        Eigen::MatrixXd hi(d, n);
-        for ( int ii = 0; ii < n; ++ii )
+        require_unit_tau(opts, "tree of boxes");
+        for ( const AABB& B : objects_ )
         {
-            if ( objects_[ii].center.size() != d || objects_[ii].radius < 0.0 )
+            if ( B.lo.size() != dim() || B.hi.size() != dim() )
             {
-                throw std::invalid_argument("ellipsoid_tree::BallTree: inconsistent dimensions or negative radius");
+                throw std::invalid_argument("ellipsoid_tree: inconsistent box dimensions");
             }
-            Box bb = bounding_box(objects_[ii]);
-            lo.col(ii) = bb.lo;
-            hi.col(ii) = bb.hi;
         }
-        aabb_.build(lo, hi);
     }
 
-    /// Points with radii; zero radii give a point tree usable for region queries.
-    BallTree( const Eigen::Ref<const Eigen::MatrixXd>& centers,
-              const Eigen::Ref<const Eigen::VectorXd>& radii )
-        : BallTree([&]
-          {
-              if ( centers.cols() != radii.size() )
-              {
-                  throw std::invalid_argument("ellipsoid_tree::BallTree: centers/radii count mismatch");
-              }
-              std::vector<Ball> balls(centers.cols());
-              for ( int ii = 0; ii < centers.cols(); ++ii )
-              {
-                  balls[ii] = Ball{centers.col(ii), radii(ii)};
-              }
-              return balls;
-          }())
+    template <class Fn>
+    auto with_leaf_ref( int e, Fn&& fn ) const { return fn(AABBRef{objects_[e].lo, objects_[e].hi}); }
+
+private:
+    std::vector<AABB> objects_;
+};
+
+template <>
+class LeafStore<Ball>
+{
+public:
+    LeafStore() = default;
+    explicit LeafStore( std::vector<Ball> balls ) : objects_(std::move(balls)) {}
+
+    int  size() const               { return static_cast<int>(objects_.size()); }
+    int  dim() const                { return objects_.empty() ? 0 : static_cast<int>(objects_[0].center.size()); }
+    const Ball& object( int ii ) const { return objects_[ii]; }
+    const std::vector<Ball>& objects() const { return objects_; }
+
+    void prepare( const BuildOptions& opts )
     {
+        require_positive_tau(opts.tau, "tree of balls");
+        for ( Ball& B : objects_ )
+        {
+            if ( B.center.size() != dim() || !(B.radius >= 0.0) )
+            {
+                throw std::invalid_argument("ellipsoid_tree: inconsistent ball dimensions or negative radius");
+            }
+            if ( opts.tau != 1.0 )
+            {
+                B.radius *= opts.tau;
+            }
+        }
     }
 
-    /// Number of indexed balls.
-    int size() const { return static_cast<int>(objects_.size()); }
-    /// Spatial dimension of the indexed balls.
-    int dim() const  { return aabb_.dim(); }
-    /// The ii-th indexed ball.
-    const Ball& object( int ii ) const          { return objects_[ii]; }
-    /// All indexed balls, in index order.
-    const std::vector<Ball>& objects() const    { return objects_; }
-    /// The underlying AABB tree over the elements' bounding boxes.
-    const AABBTree& tree() const                { return aabb_; }
-
-    /// Indices of the balls containing the query point.
-    std::vector<int> collisions( const Eigen::Ref<const Eigen::VectorXd>& p ) const
+    void rescale( double factor, const BuildOptions& )
     {
-        return detail::tree_collisions(aabb_, detail::point_node_pred(p),
-            [&]( int e ) { return intersects(p, objects_[e]); });
-    }
-    /// Indices of the balls intersecting the query box.
-    std::vector<int> collisions( const Box& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::box_node_pred(q),
-            [&]( int e ) { return intersects(q, objects_[e]); });
-    }
-    /// Indices of the balls intersecting the query ball.
-    std::vector<int> collisions( const Ball& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::ball_node_pred(q),
-            [&]( int e ) { return intersects(objects_[e], q); });
-    }
-    /// Indices of the balls intersecting the query ellipsoid at scale tau.
-    std::vector<int> collisions( const Ellipsoid& q, double tau ) const
-    {
-        return detail::tree_collisions(aabb_,
-            detail::ellipsoid_node_pred(q, tau, exact_ellipsoid_pruning),
-            [&]( int e ) { return intersects(objects_[e], q, tau); });
-    }
-    /// Indices of the balls intersecting the query simplex.
-    std::vector<int> collisions( const Simplex& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::box_node_pred(bounding_box(q)),
-            [&]( int e ) { return intersects(objects_[e], q); });
-    }
-    /// Indices of the balls intersecting the query segment.
-    std::vector<int> collisions( const Segment& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::segment_node_pred(q),
-            [&]( int e ) { return intersects(q, objects_[e]); });
-    }
-    /// Indices of the balls intersecting the query halfspace.
-    std::vector<int> collisions( const Halfspace& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::halfspace_node_pred(q),
-            [&]( int e ) { return intersects(objects_[e], q); });
+        for ( Ball& B : objects_ )
+        {
+            B.radius *= factor;
+        }
     }
 
-    /// Every intersecting pair within the family of balls (the overlap graph).
-    std::vector<std::pair<int, int>> self_collision_pairs() const
-    {
-        return detail::collect_self_pairs(aabb_,
-            [&]( int ii, int jj ) { return intersects(objects_[ii], objects_[jj]); });
-    }
+    template <class Fn>
+    auto with_leaf_ref( int e, Fn&& fn ) const { return fn(BallRef{objects_[e].center, objects_[e].radius}); }
 
 private:
     std::vector<Ball> objects_;
-    AABBTree          aabb_;
 };
 
-
-// ------------------------------------------------------------------
-//  EllipsoidTree
-// ------------------------------------------------------------------
-
-/// Spatial index over a collection of ellipsoids sharing a fixed scale tau.
-class EllipsoidTree : public detail::TreeBatchQueries<EllipsoidTree>
+template <>
+class LeafStore<Ellipsoid>
 {
 public:
-    bool exact_ellipsoid_pruning = true; ///< Enable the exact ellipsoid-box test during node pruning (vs. bounding-box only).
+    LeafStore() = default;
+    explicit LeafStore( std::vector<Ellipsoid> ellipsoids ) : objects_(std::move(ellipsoids)) {}
 
-    /// Empty tree (indexes no ellipsoids).
-    EllipsoidTree() = default;
+    int  size() const                    { return static_cast<int>(objects_.size()); }
+    int  dim() const                     { return objects_.empty() ? 0 : static_cast<int>(objects_[0].mu.size()); }
+    const Ellipsoid& object( int ii ) const { return objects_[ii]; }
+    const std::vector<Ellipsoid>& objects() const { return objects_; }
+    bool precomputed() const             { return precomputed_; }
 
-    /// Index a family of ellipsoids at the shared scale tau, precomputing each Sigma^{-1} and building the tree over their tau-scaled bounding boxes.
-    EllipsoidTree( std::vector<Ellipsoid> ellipsoids, double tau, int num_threads = 0 )
-        : objects_(std::move(ellipsoids)), tau_(tau)
+    void prepare( const BuildOptions& opts )
     {
-        if ( !(tau > 0.0) )
+        require_positive_tau(opts.tau, "tree of ellipsoids");
+        const int d = dim();
+        for ( Ellipsoid& E : objects_ )
         {
-            throw std::invalid_argument("ellipsoid_tree::EllipsoidTree: tau must be positive");
-        }
-        const int n = static_cast<int>(objects_.size());
-        const int d = (n > 0) ? static_cast<int>(objects_[0].mu.size()) : 0;
-        for ( int ii = 0; ii < n; ++ii )
-        {
-            if ( objects_[ii].mu.size() != d
-                 || objects_[ii].Sigma.rows() != d || objects_[ii].Sigma.cols() != d )
+            if ( E.mu.size() != d || E.Sigma.rows() != d || E.Sigma.cols() != d )
             {
-                throw std::invalid_argument("ellipsoid_tree::EllipsoidTree: inconsistent dimensions");
+                throw std::invalid_argument("ellipsoid_tree: inconsistent ellipsoid dimensions");
+            }
+            if ( opts.tau != 1.0 )
+            {
+                E.Sigma *= opts.tau * opts.tau;
             }
         }
-        sigma_inv_.resize(n);
-        detail::parallel_for(0, n, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+        precomputed_ = opts.precompute;
+        if ( precomputed_ )
         {
-            for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+            const int n = size();
+            Q_.resize(d * d, n);
+            lambda_.resize(d, n);
+            parallel_for(0, n, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
             {
-                sigma_inv_[ii] = detail::inverse_spd(objects_[ii].Sigma);
-            }
-        }, num_threads);
-        rebuild_boxes();
-    }
-
-    /// Number of indexed ellipsoids.
-    int size() const   { return static_cast<int>(objects_.size()); }
-    /// Spatial dimension of the indexed ellipsoids.
-    int dim() const    { return aabb_.dim(); }
-    /// The shared ellipsoid scale tau fixed at construction (used for the leaf boxes).
-    double tau() const { return tau_; }
-    /// The ii-th indexed ellipsoid.
-    const Ellipsoid& object( int ii ) const          { return objects_[ii]; }
-    /// All indexed ellipsoids, in index order.
-    const std::vector<Ellipsoid>& objects() const    { return objects_; }
-    /// The underlying AABB tree over the elements' bounding boxes.
-    const AABBTree& tree() const                     { return aabb_; }
-    /// The precomputed inverse Sigma^{-1} of the ii-th ellipsoid's covariance.
-    const Eigen::MatrixXd& sigma_inverse( int ii ) const { return sigma_inv_[ii]; }
-
-    /// Rebuild the leaf boxes (and tree) at a new scale; Sigma^{-1} is unchanged.
-    void rebuild( double new_tau )
-    {
-        if ( !(new_tau > 0.0) )
-        {
-            throw std::invalid_argument("ellipsoid_tree::EllipsoidTree::rebuild: tau must be positive");
+                for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+                {
+                    SymmetricEigen es = symmetric_eigen(objects_[ii].Sigma);
+                    Q_.col(ii) = Eigen::Map<const Eigen::VectorXd>(es.Q.data(), d * d);
+                    lambda_.col(ii) = es.lambda;
+                }
+            }, opts.num_threads);
         }
-        tau_ = new_tau;
-        rebuild_boxes();
     }
 
-    /// Indices of the ellipsoids (at the build tau) that contain the query point.
-    std::vector<int> collisions( const Eigen::Ref<const Eigen::VectorXd>& p ) const
-    { return collisions(p, tau_); }
-    /// Indices of the ellipsoids at scale tau (at most the build tau) that contain the query point.
-    std::vector<int> collisions( const Eigen::Ref<const Eigen::VectorXd>& p, double tau ) const
+    // Scale about the centers; reuses the eigenvectors and scales the eigenvalues.
+    void rescale( double factor, const BuildOptions& )
     {
-        check_query_tau(tau);
-        const double t2 = tau * tau;
-        return detail::tree_collisions(aabb_, detail::point_node_pred(p),
-            [&]( int e )
-            {
-                Eigen::VectorXd z = p - objects_[e].mu;
-                return z.dot(sigma_inv_[e] * z) <= t2;
-            });
+        const double f2 = factor * factor;
+        for ( Ellipsoid& E : objects_ )
+        {
+            E.Sigma *= f2;
+        }
+        if ( precomputed_ )
+        {
+            lambda_ *= f2;
+        }
     }
 
-    /// Indices of the ellipsoids (at the build tau) intersecting the query box.
-    std::vector<int> collisions( const Box& q ) const { return collisions(q, tau_); }
-    /// Indices of the ellipsoids at scale tau (at most the build tau) intersecting the query box.
-    std::vector<int> collisions( const Box& q, double tau ) const
+    template <class Fn>
+    auto with_leaf_ref( int e, Fn&& fn ) const
     {
-        check_query_tau(tau);
-        const double t2 = tau * tau;
-        return detail::tree_collisions(aabb_, detail::box_node_pred(q),
-            [&]( int e )
-            {
-                BoxClosestPointOptions opts;
-                opts.stop_below = t2;
-                return closest_point_in_box(objects_[e].mu, q, sigma_inv_[e], opts).distance_squared <= t2;
-            });
-    }
-
-    /// Indices of the ellipsoids (at the build tau) intersecting the query ball.
-    std::vector<int> collisions( const Ball& q ) const { return collisions(q, tau_); }
-    /// Indices of the ellipsoids at scale tau (at most the build tau) intersecting the query ball.
-    std::vector<int> collisions( const Ball& q, double tau ) const
-    {
-        check_query_tau(tau);
-        return detail::tree_collisions(aabb_, detail::ball_node_pred(q),
-            [&]( int e ) { return intersects(q, objects_[e], tau); });
-    }
-
-    /// Indices of the ellipsoids (at the build tau) intersecting the query ellipsoid at that same scale.
-    std::vector<int> collisions( const Ellipsoid& q ) const { return collisions(q, tau_); }
-    /// Indices of the ellipsoids intersecting the query ellipsoid, both taken at scale tau (at most the build tau).
-    std::vector<int> collisions( const Ellipsoid& q, double tau ) const
-    {
-        check_query_tau(tau);
-        return detail::tree_collisions(aabb_,
-            detail::ellipsoid_node_pred(q, tau, exact_ellipsoid_pruning),
-            [&]( int e ) { return intersects(objects_[e], q, tau); });
-    }
-
-    /// Indices of the ellipsoids (at the build tau) intersecting the query simplex.
-    std::vector<int> collisions( const Simplex& q ) const { return collisions(q, tau_); }
-    /// Indices of the ellipsoids at scale tau (at most the build tau) intersecting the query simplex.
-    std::vector<int> collisions( const Simplex& q, double tau ) const
-    {
-        check_query_tau(tau);
-        const double t2 = tau * tau;
-        return detail::tree_collisions(aabb_, detail::box_node_pred(bounding_box(q)),
-            [&]( int e )
-            {
-                return closest_point_in_simplex(objects_[e].mu, q.V, sigma_inv_[e]).distance_squared <= t2;
-            });
-    }
-
-    /// Indices of the ellipsoids (at the build tau) intersecting the query segment.
-    std::vector<int> collisions( const Segment& q ) const { return collisions(q, tau_); }
-    /// Indices of the ellipsoids at scale tau (at most the build tau) intersecting the query segment.
-    std::vector<int> collisions( const Segment& q, double tau ) const
-    {
-        check_query_tau(tau);
-        const double t2 = tau * tau;
-        return detail::tree_collisions(aabb_, detail::segment_node_pred(q),
-            [&]( int e )
-            {
-                return detail::segment_mahalanobis_min(q.a, q.b, objects_[e].mu, sigma_inv_[e]) <= t2;
-            });
-    }
-
-    /// Indices of the ellipsoids (at the build tau) intersecting the query halfspace.
-    std::vector<int> collisions( const Halfspace& q ) const { return collisions(q, tau_); }
-    /// Indices of the ellipsoids at scale tau (at most the build tau) intersecting the query halfspace.
-    std::vector<int> collisions( const Halfspace& q, double tau ) const
-    {
-        check_query_tau(tau);
-        return detail::tree_collisions(aabb_, detail::halfspace_node_pred(q),
-            [&]( int e ) { return intersects(objects_[e], q, tau); });
-    }
-
-    /// Every intersecting pair within the family of ellipsoids at the build tau (the overlap graph).
-    std::vector<std::pair<int, int>> self_collision_pairs() const
-    {
-        return detail::collect_self_pairs(aabb_,
-            [&]( int ii, int jj ) { return intersects(objects_[ii], objects_[jj], tau_); });
+        if ( precomputed_ )
+        {
+            const int d = dim();
+            Eigen::Map<const Eigen::MatrixXd> Q(Q_.col(e).data(), d, d);
+            return fn(EllipsoidRef{objects_[e].mu, Q, lambda_.col(e)});
+        }
+        const EllipsoidEigen ee = ellipsoid_eigen(objects_[e]);
+        return fn(ee.ref());
     }
 
 private:
-    void check_query_tau( double tau ) const
-    {
-        if ( !(tau > 0.0) )
-        {
-            throw std::invalid_argument("ellipsoid_tree::EllipsoidTree: query tau must be positive");
-        }
-        if ( tau > tau_ * (1.0 + 1e-12) )
-        {
-            throw std::invalid_argument(
-                "ellipsoid_tree::EllipsoidTree: query tau exceeds the build tau; call rebuild(new_tau) first");
-        }
-    }
-
-    void rebuild_boxes()
-    {
-        const int n = static_cast<int>(objects_.size());
-        const int d = (n > 0) ? static_cast<int>(objects_[0].mu.size()) : 0;
-        Eigen::MatrixXd lo(d, n);
-        Eigen::MatrixXd hi(d, n);
-        for ( int ii = 0; ii < n; ++ii )
-        {
-            Box bb = bounding_box(objects_[ii], tau_);
-            lo.col(ii) = bb.lo;
-            hi.col(ii) = bb.hi;
-        }
-        aabb_.build(lo, hi);
-    }
-
-    std::vector<Ellipsoid>       objects_;
-    std::vector<Eigen::MatrixXd> sigma_inv_;
-    double                       tau_ = 1.0;
-    AABBTree                     aabb_;
+    std::vector<Ellipsoid> objects_;
+    bool                   precomputed_ = false;
+    Eigen::MatrixXd        Q_;      // (d*d, n): eigenvectors, column-major per leaf
+    Eigen::MatrixXd        lambda_; // (d, n): eigenvalues
 };
 
-
-// ------------------------------------------------------------------
-//  SimplexTree
-// ------------------------------------------------------------------
-
-/// Spatial index over a collection of simplices (e.g. a mesh).
-class SimplexTree : public detail::TreeBatchQueries<SimplexTree>
+template <>
+class LeafStore<Simplex>
 {
 public:
-    bool exact_ellipsoid_pruning = true; ///< Enable the exact ellipsoid-box test during node pruning (vs. bounding-box only).
+    LeafStore() = default;
+    explicit LeafStore( std::vector<Simplex> simplices ) : objects_(std::move(simplices)) {}
 
-    /// Empty tree (indexes no simplices).
-    SimplexTree() = default;
+    int  size() const                  { return static_cast<int>(objects_.size()); }
+    int  dim() const                   { return objects_.empty() ? 0 : static_cast<int>(objects_[0].V.rows()); }
+    const Simplex& object( int ii ) const { return objects_[ii]; }
+    const std::vector<Simplex>& objects() const { return objects_; }
 
-    /// Index a collection of simplices, precomputing each affine-coordinate transform and building the tree over their bounding boxes.
-    explicit SimplexTree( std::vector<Simplex> simplices, int num_threads = 0 )
-        : objects_(std::move(simplices))
+    void prepare( const BuildOptions& opts )
     {
-        const int n = static_cast<int>(objects_.size());
-        const int d = (n > 0) ? static_cast<int>(objects_[0].V.rows()) : 0;
-        Eigen::MatrixXd lo(d, n);
-        Eigen::MatrixXd hi(d, n);
-        for ( int ii = 0; ii < n; ++ii )
+        require_unit_tau(opts, "tree of simplices");
+        const int d = dim();
+        for ( const Simplex& S : objects_ )
         {
-            if ( objects_[ii].V.rows() != d || objects_[ii].V.cols() < 1 )
+            if ( S.V.rows() != d || S.V.cols() < 1 )
             {
-                throw std::invalid_argument("ellipsoid_tree::SimplexTree: inconsistent simplex dimensions");
+                throw std::invalid_argument("ellipsoid_tree: inconsistent simplex dimensions");
             }
-            Box bb = bounding_box(objects_[ii]);
-            lo.col(ii) = bb.lo;
-            hi.col(ii) = bb.hi;
         }
-        transform_A_.resize(n);
-        transform_b_.resize(n);
-        detail::parallel_for(0, n, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+        precomputed_ = opts.precompute;
+        if ( precomputed_ )
         {
-            for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+            const int n = size();
+            A_.resize(n);
+            b_.resize(n);
+            parallel_for(0, n, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
             {
-                std::pair<Eigen::MatrixXd, Eigen::VectorXd> Ab = simplex_transform(objects_[ii].V);
-                transform_A_[ii] = std::move(Ab.first);
-                transform_b_[ii] = std::move(Ab.second);
-            }
-        }, num_threads);
-        aabb_.build(lo, hi);
+                for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+                {
+                    std::pair<Eigen::MatrixXd, Eigen::VectorXd> Ab = simplex_transform(objects_[ii].V);
+                    A_[ii] = std::move(Ab.first);
+                    b_[ii] = std::move(Ab.second);
+                }
+            }, opts.num_threads);
+        }
     }
 
-    /// Mesh convenience: vertices (dim x num_vertices), cells (K x num_cells)
-    /// of vertex indices; one simplex per cell column.
-    SimplexTree( const Eigen::Ref<const Eigen::MatrixXd>& vertices,
-                 const Eigen::Ref<const Eigen::MatrixXi>& cells,
-                 int num_threads = 0 )
-        : SimplexTree([&]
-          {
-              if ( cells.size() > 0
-                   && (cells.minCoeff() < 0 || cells.maxCoeff() >= vertices.cols()) )
-              {
-                  throw std::invalid_argument("ellipsoid_tree::SimplexTree: cell vertex index out of range");
-              }
-              std::vector<Simplex> simplices(cells.cols());
-              for ( int cc = 0; cc < cells.cols(); ++cc )
-              {
-                  Eigen::MatrixXd V(vertices.rows(), cells.rows());
-                  for ( int kk = 0; kk < cells.rows(); ++kk )
-                  {
-                      V.col(kk) = vertices.col(cells(kk, cc));
-                  }
-                  simplices[cc] = Simplex{std::move(V)};
-              }
-              return simplices;
-          }(), num_threads)
-    {
-    }
-
-    /// Number of indexed simplices.
-    int size() const { return static_cast<int>(objects_.size()); }
-    /// Spatial dimension of the indexed simplices.
-    int dim() const  { return aabb_.dim(); }
-    /// The ii-th indexed simplex.
-    const Simplex& object( int ii ) const          { return objects_[ii]; }
-    /// All indexed simplices, in index order.
-    const std::vector<Simplex>& objects() const    { return objects_; }
-    /// The underlying AABB tree over the elements' bounding boxes.
-    const AABBTree& tree() const                   { return aabb_; }
-
-    /// Affine (barycentric) coordinates of p with respect to element ii.
+    /// Affine (barycentric) coordinates of p with respect to simplex ii.
     Eigen::VectorXd affine_coordinates( int ii, const Eigen::Ref<const Eigen::VectorXd>& p ) const
     {
-        return transform_A_[ii] * p + transform_b_[ii];
+        if ( precomputed_ )
+        {
+            return A_[ii] * p + b_[ii];
+        }
+        std::pair<Eigen::MatrixXd, Eigen::VectorXd> Ab = simplex_transform(objects_[ii].V);
+        return Ab.first * p + Ab.second;
     }
 
-    /// Indices of the simplices containing the query point.
-    std::vector<int> collisions( const Eigen::Ref<const Eigen::VectorXd>& p ) const
+    template <class Fn>
+    auto with_leaf_ref( int e, Fn&& fn ) const
     {
-        return detail::tree_collisions(aabb_, detail::point_node_pred(p),
-            [&]( int e ) { return point_in_element(e, p); });
-    }
-
-    /// Index of one element containing p, or -1 (early-exit traversal).
-    int first_collision( const Eigen::Ref<const Eigen::VectorXd>& p ) const
-    {
-        int found = -1;
-        aabb_.visit(detail::point_node_pred(p),
-                    [&]( int e )
-                    {
-                        if ( point_in_element(e, p) )
-                        {
-                            found = e;
-                            return false;
-                        }
-                        return true;
-                    });
-        return found;
-    }
-
-    /// Indices of the simplices intersecting the query box.
-    std::vector<int> collisions( const Box& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::box_node_pred(q),
-            [&]( int e ) { return intersects(q, objects_[e]); });
-    }
-    /// Indices of the simplices intersecting the query simplex.
-    std::vector<int> collisions( const Simplex& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::box_node_pred(bounding_box(q)),
-            [&]( int e ) { return intersects(objects_[e], q); });
-    }
-    /// Indices of the simplices intersecting the query ball.
-    std::vector<int> collisions( const Ball& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::ball_node_pred(q),
-            [&]( int e ) { return intersects(q, objects_[e]); });
-    }
-    /// Indices of the simplices intersecting the query ellipsoid at scale tau.
-    std::vector<int> collisions( const Ellipsoid& q, double tau ) const
-    {
-        const double t2 = tau * tau;
-        Eigen::MatrixXd Minv = detail::inverse_spd(q.Sigma); // hoisted once per query
-        return detail::tree_collisions(aabb_,
-            detail::ellipsoid_node_pred(q, tau, exact_ellipsoid_pruning),
-            [&]( int e )
-            {
-                return closest_point_in_simplex(q.mu, objects_[e].V, Minv).distance_squared <= t2;
-            });
-    }
-    /// Indices of the simplices intersecting the query segment.
-    std::vector<int> collisions( const Segment& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::segment_node_pred(q),
-            [&]( int e )
-            {
-                if ( objects_[e].V.cols() == dim() + 1 )
-                {
-                    return detail::segment_affine_feasible(
-                        transform_A_[e] * q.a + transform_b_[e],
-                        transform_A_[e] * (q.b - q.a));
-                }
-                return intersects(q, objects_[e]);
-            });
-    }
-    /// Indices of the simplices intersecting the query halfspace.
-    std::vector<int> collisions( const Halfspace& q ) const
-    {
-        return detail::tree_collisions(aabb_, detail::halfspace_node_pred(q),
-            [&]( int e ) { return intersects(objects_[e], q); });
-    }
-
-    /// Every intersecting pair within the family of simplices (the overlap graph).
-    std::vector<std::pair<int, int>> self_collision_pairs() const
-    {
-        return detail::collect_self_pairs(aabb_,
-            [&]( int ii, int jj ) { return intersects(objects_[ii], objects_[jj]); });
+        if ( precomputed_ )
+        {
+            return fn(SimplexRef{objects_[e].V, &A_[e], &b_[e]});
+        }
+        return fn(SimplexRef{objects_[e].V, nullptr, nullptr});
     }
 
 private:
-    bool point_in_element( int e, const Eigen::Ref<const Eigen::VectorXd>& p ) const
-    {
-        if ( objects_[e].V.cols() == dim() + 1 )
-        {
-            return ((transform_A_[e] * p + transform_b_[e]).array() >= 0.0).all();
-        }
-        return intersects(p, objects_[e]); // lower-dimensional: tolerance semantics
-    }
-
     std::vector<Simplex>         objects_;
-    std::vector<Eigen::MatrixXd> transform_A_;
-    std::vector<Eigen::VectorXd> transform_b_;
-    AABBTree                     aabb_;
+    bool                         precomputed_ = false;
+    std::vector<Eigen::MatrixXd> A_;
+    std::vector<Eigen::VectorXd> b_;
 };
 
 
-// ------------------------------------------------------------------
-//  Tree-vs-tree collision pairs (dual traversal + narrow phase)
-// ------------------------------------------------------------------
-
-/// Each tree's tau is folded into the covariances so differing scales are handled exactly.
-inline std::vector<std::pair<int, int>> collision_pairs( const EllipsoidTree& A, const EllipsoidTree& B )
+// A query with its derived data computed once (the ellipsoid eigendecomposition)
+// and its padded screening box.
+template <class Query>
+struct PreparedQuery
 {
-    const double sa = A.tau() * A.tau();
-    const double sb = B.tau() * B.tau();
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
+    const Query&    q;
+    Eigen::VectorXd lo;
+    Eigen::VectorXd hi;
+
+    PreparedQuery( const Query& query, double relative_padding ) : q(query)
     {
-        Ellipsoid Ea{A.object(ii).mu, sa * A.object(ii).Sigma};
-        Ellipsoid Eb{B.object(jj).mu, sb * B.object(jj).Sigma};
-        return intersects(Ea, Eb, 1.0);
-    });
-}
-
-/// Every intersecting simplex-ellipsoid pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const SimplexTree& A, const EllipsoidTree& B )
-{
-    const double t2 = B.tau() * B.tau();
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    {
-        return closest_point_in_simplex(B.object(jj).mu, A.object(ii).V,
-                                        B.sigma_inverse(jj)).distance_squared <= t2;
-    });
-}
-
-/// Every intersecting ball-ellipsoid pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const BallTree& A, const EllipsoidTree& B )
-{
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    { return intersects(A.object(ii), B.object(jj), B.tau()); });
-}
-
-/// Every intersecting box-ellipsoid pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const BoxTree& A, const EllipsoidTree& B )
-{
-    const double t2 = B.tau() * B.tau();
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    {
-        BoxClosestPointOptions opts;
-        opts.stop_below = t2;
-        return closest_point_in_box(B.object(jj).mu, A.object(ii),
-                                    B.sigma_inverse(jj), opts).distance_squared <= t2;
-    });
-}
-
-/// Every intersecting box-box pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const BoxTree& A, const BoxTree& B )
-{
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    { return intersects(A.object(ii), B.object(jj)); });
-}
-
-/// Every intersecting ball-ball pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const BallTree& A, const BallTree& B )
-{
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    { return intersects(A.object(ii), B.object(jj)); });
-}
-
-/// Every intersecting box-ball pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const BoxTree& A, const BallTree& B )
-{
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    { return intersects(A.object(ii), B.object(jj)); });
-}
-
-/// Every intersecting ball-simplex pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const BallTree& A, const SimplexTree& B )
-{
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    { return intersects(A.object(ii), B.object(jj)); });
-}
-
-/// Every intersecting simplex-simplex pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const SimplexTree& A, const SimplexTree& B )
-{
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    { return intersects(A.object(ii), B.object(jj)); });
-}
-
-/// Every intersecting box-simplex pair between the two families, found in one simultaneous descent of both trees.
-inline std::vector<std::pair<int, int>> collision_pairs( const BoxTree& A, const SimplexTree& B )
-{
-    return detail::collect_pairs(A.tree(), B.tree(), [&]( int ii, int jj )
-    { return intersects(A.object(ii), B.object(jj)); });
-}
-
-namespace detail {
-
-inline std::vector<std::pair<int, int>> flip_pairs( std::vector<std::pair<int, int>> pairs )
-{
-    for ( std::pair<int, int>& pr : pairs )
-    {
-        std::swap(pr.first, pr.second);
+        AABB bb = bounding_box(q);
+        lo = std::move(bb.lo);
+        hi = std::move(bb.hi);
+        pad_box(lo, hi, relative_padding);
     }
-    return pairs;
-}
+
+    template <class Fn>
+    auto with_ref( Fn&& fn ) const { return with_ref_impl(q, std::forward<Fn>(fn)); }
+
+private:
+    template <class Fn>
+    static auto with_ref_impl( const Query& query, Fn&& fn ) { return detail::with_ref(query, 1.0, std::forward<Fn>(fn)); }
+};
+
+template <>
+struct PreparedQuery<Ellipsoid>
+{
+    EllipsoidEigen  ee;
+    Eigen::VectorXd lo;
+    Eigen::VectorXd hi;
+
+    PreparedQuery( const Ellipsoid& query, double relative_padding ) : ee(ellipsoid_eigen(query))
+    {
+        lo.resize(ee.mu.size());
+        hi.resize(ee.mu.size());
+        ref_box(ee.ref(), lo, hi);
+        pad_box(lo, hi, relative_padding);
+    }
+
+    template <class Fn>
+    auto with_ref( Fn&& fn ) const { return fn(ee.ref()); }
+};
+
+template <>
+struct PreparedQuery<Halfspace>
+{
+    const Halfspace& q;
+    Eigen::VectorXd  lo;
+    Eigen::VectorXd  hi;
+
+    PreparedQuery( const Halfspace& query, double ) : q(query)
+    {
+        const double inf = std::numeric_limits<double>::infinity();
+        lo = Eigen::VectorXd::Constant(q.normal.size(), -inf);
+        hi = Eigen::VectorXd::Constant(q.normal.size(),  inf);
+    }
+
+    template <class Fn>
+    auto with_ref( Fn&& fn ) const { return fn(HalfspaceRef{q.normal, q.offset}); }
+};
+
+// Node test between a query (or node) view and a node volume view: the exact
+// kernel, which is sound. Box-box needs nothing beyond the AABB screening
+// already done; a simplex query against a box node uses the AABB screening
+// alone (the LP would cost more than descending).
+template <class QRef, class NRef>
+inline bool node_test( const QRef& q, const NRef& n ) { return kernel(q, n); }
+inline bool node_test( const AABBRef&, const AABBRef& )    { return true; }
+inline bool node_test( const SimplexRef&, const AABBRef& ) { return true; }
+inline bool node_test( const AABBRef&, const SimplexRef& ) { return true; }
 
 } // end namespace detail
 
-/// Every intersecting pair between the ellipsoids and the simplices (arguments reversed).
-inline std::vector<std::pair<int, int>> collision_pairs( const EllipsoidTree& A, const SimplexTree& B )
-{ return detail::flip_pairs(collision_pairs(B, A)); }
-/// Every intersecting pair between the ellipsoids and the balls (arguments reversed).
-inline std::vector<std::pair<int, int>> collision_pairs( const EllipsoidTree& A, const BallTree& B )
-{ return detail::flip_pairs(collision_pairs(B, A)); }
-/// Every intersecting pair between the ellipsoids and the boxes (arguments reversed).
-inline std::vector<std::pair<int, int>> collision_pairs( const EllipsoidTree& A, const BoxTree& B )
-{ return detail::flip_pairs(collision_pairs(B, A)); }
-/// Every intersecting pair between the balls and the boxes (arguments reversed).
-inline std::vector<std::pair<int, int>> collision_pairs( const BallTree& A, const BoxTree& B )
-{ return detail::flip_pairs(collision_pairs(B, A)); }
-/// Every intersecting pair between the simplices and the balls (arguments reversed).
-inline std::vector<std::pair<int, int>> collision_pairs( const SimplexTree& A, const BallTree& B )
-{ return detail::flip_pairs(collision_pairs(B, A)); }
-/// Every intersecting pair between the simplices and the boxes (arguments reversed).
-inline std::vector<std::pair<int, int>> collision_pairs( const SimplexTree& A, const BoxTree& B )
-{ return detail::flip_pairs(collision_pairs(B, A)); }
+
+/// Spatial index over a collection of leaf objects with node volumes of one
+/// family. Use it through AABBTree<Leaf>, BallTree<Leaf> or EllipsoidTree<Leaf>.
+template <class Leaf, class Volume>
+class ObjectTree
+{
+public:
+    using leaf_type   = Leaf;   ///< Type of the indexed objects.
+    using volume_type = Volume; ///< Type of the internal node volumes.
+
+    /// Empty tree.
+    ObjectTree() = default;
+
+    /// Index a collection of objects.
+    explicit ObjectTree( std::vector<Leaf> objects, const BuildOptions& opts = BuildOptions() )
+        : leaves_(std::move(objects))
+    {
+        build(opts);
+    }
+
+    /// Index points given as the columns of a (dim, n) matrix (Point leaves only).
+    template <class L = Leaf, std::enable_if_t<std::is_same<L, Point>::value, int> = 0>
+    explicit ObjectTree( const Eigen::Ref<const Eigen::MatrixXd>& points, const BuildOptions& opts = BuildOptions() )
+        : leaves_(points)
+    {
+        build(opts);
+    }
+
+    /// Number of indexed objects.
+    int size() const { return leaves_.size(); }
+    /// Spatial dimension.
+    int dim() const  { return leaves_.dim(); }
+    /// The ii-th indexed object (as indexed: after any build-time tau and rescale).
+    decltype(auto) object( int ii ) const { return leaves_.object(ii); }
+    /// All indexed objects, in index order (not available for Point leaves; see points()).
+    template <class L = Leaf, std::enable_if_t<!std::is_same<L, Point>::value, int> = 0>
+    const std::vector<Leaf>& objects() const { return leaves_.objects(); }
+    /// The indexed points as columns of a (dim, n) matrix (Point leaves only).
+    template <class L = Leaf, std::enable_if_t<std::is_same<L, Point>::value, int> = 0>
+    const Eigen::MatrixXd& points() const { return leaves_.points(); }
+    /// The underlying bounding volume hierarchy.
+    const BVH<Volume>& bvh() const { return bvh_; }
+    /// The options the tree was built with.
+    const BuildOptions& options() const { return bvh_.options(); }
+
+    /// Calls fn with the kernel view of object e (uses precomputed data when present).
+    template <class Fn>
+    auto with_leaf_ref( int e, Fn&& fn ) const { return leaves_.with_leaf_ref(e, std::forward<Fn>(fn)); }
+
+    /// Indices of the objects intersecting the query (Point, AABB, Ball, Ellipsoid, Simplex, Segment or Halfspace).
+    template <class Query, std::enable_if_t<detail::is_shape<Query>::value, int> = 0>
+    std::vector<int> collisions( const Query& q ) const
+    {
+        std::vector<int> out;
+        traverse(q, [&]( int e ) { out.push_back(e); return true; });
+        return out;
+    }
+
+    /// Indices of the objects containing the point p (shorthand for collisions(Point{p})).
+    std::vector<int> collisions( const Eigen::Ref<const Eigen::VectorXd>& p ) const
+    {
+        return collisions(Point{p});
+    }
+
+    /// Index of one object intersecting the query, or -1 (early-exit traversal).
+    template <class Query, std::enable_if_t<detail::is_shape<Query>::value, int> = 0>
+    int first_collision( const Query& q ) const
+    {
+        int found = -1;
+        traverse(q, [&]( int e ) { found = e; return false; });
+        return found;
+    }
+
+    /// Index of one object containing p, or -1.
+    int first_collision( const Eigen::Ref<const Eigen::VectorXd>& p ) const
+    {
+        return first_collision(Point{p});
+    }
+
+    /// collisions() for many queries, in parallel.
+    template <class Query>
+    std::vector<std::vector<int>> collisions_batch( const std::vector<Query>& queries, int num_threads = 0 ) const
+    {
+        std::vector<std::vector<int>> out(queries.size());
+        detail::parallel_for(0, static_cast<std::ptrdiff_t>(queries.size()),
+                             [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+                             {
+                                 for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+                                 {
+                                     out[ii] = collisions(queries[ii]);
+                                 }
+                             }, num_threads);
+        return out;
+    }
+
+    /// collisions() for points given as matrix columns, in parallel.
+    std::vector<std::vector<int>> point_collisions_batch( const Eigen::Ref<const Eigen::MatrixXd>& points,
+                                                          int num_threads = 0 ) const
+    {
+        std::vector<std::vector<int>> out(points.cols());
+        detail::parallel_for(0, static_cast<std::ptrdiff_t>(points.cols()),
+                             [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+                             {
+                                 for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+                                 {
+                                     out[ii] = collisions(Point{points.col(ii)});
+                                 }
+                             }, num_threads);
+        return out;
+    }
+
+    /// Every intersecting pair (i, j), i < j, within the family (the overlap graph).
+    std::vector<std::pair<int, int>> self_collision_pairs() const
+    {
+        std::vector<std::pair<int, int>> out;
+        visit_self_pairs(bvh_,
+            [&]( int a, int b ) { return nodes_might_meet(bvh_, a, bvh_, b); },
+            [&]( int ia, int ib )
+            {
+                const int ii = std::min(ia, ib);
+                const int jj = std::max(ia, ib);
+                const bool hit = with_leaf_ref(ii, [&]( const auto& ra )
+                {
+                    return with_leaf_ref(jj, [&]( const auto& rb ) { return detail::kernel(ra, rb); });
+                });
+                if ( hit )
+                {
+                    out.emplace_back(ii, jj);
+                }
+                return true;
+            });
+        return out;
+    }
+
+    /// Affine (barycentric) coordinates of p with respect to simplex ii (Simplex leaves only).
+    template <class L = Leaf, std::enable_if_t<std::is_same<L, Simplex>::value, int> = 0>
+    Eigen::VectorXd affine_coordinates( int ii, const Eigen::Ref<const Eigen::VectorXd>& p ) const
+    {
+        return leaves_.affine_coordinates(ii, p);
+    }
+
+    /// Scale every leaf about its own center by factor (Ellipsoid and Ball leaves
+    /// only). Reuses the topology and the precomputed eigendecompositions and
+    /// refits only the node volumes. Equivalent to a fresh build with tau
+    /// multiplied by factor, up to rounding at exact tangency.
+    template <class L = Leaf,
+              std::enable_if_t<std::is_same<L, Ellipsoid>::value || std::is_same<L, Ball>::value, int> = 0>
+    void rescale( double factor )
+    {
+        detail::require_positive_tau(factor, "rescale");
+        leaves_.rescale(factor, bvh_.options());
+        bvh_.refit(leaves_);
+    }
+
+    /// Node test used by every descent: padded AABB overlap, then (except at
+    /// leaf pairs) the family volumes' sound intersection test.
+    template <class VA, class VB>
+    static bool nodes_might_meet( const BVH<VA>& A, int a, const BVH<VB>& B, int b )
+    {
+        if ( !detail::boxes_overlap(A.node_lo(a), A.node_hi(a), B.node_lo(b), B.node_hi(b)) )
+        {
+            return false;
+        }
+        if ( A.is_leaf(a) && B.is_leaf(b) )
+        {
+            return true;
+        }
+        return A.with_node_volume(a, [&]( const auto& va )
+        {
+            return B.with_node_volume(b, [&]( const auto& vb ) { return detail::node_test(va, vb); });
+        });
+    }
+
+private:
+    void build( const BuildOptions& opts )
+    {
+        leaves_.prepare(opts);
+        bvh_.build(leaves_, opts);
+    }
+
+    // Visits each object intersecting q; on_hit(e) returns false to stop.
+    template <class Query, class OnHit>
+    void traverse( const Query& q, OnHit&& on_hit ) const
+    {
+        const detail::PreparedQuery<Query> pq(q, bvh_.options().relative_padding);
+        pq.with_ref([&]( const auto& qr )
+        {
+            bvh_.visit(
+                [&]( int b )
+                {
+                    if ( !detail::boxes_overlap(pq.lo, pq.hi, bvh_.node_lo(b), bvh_.node_hi(b)) )
+                    {
+                        return false;
+                    }
+                    if ( bvh_.is_leaf(b) )
+                    {
+                        return true;
+                    }
+                    return bvh_.with_node_volume(b, [&]( const auto& nr ) { return detail::node_test(qr, nr); });
+                },
+                [&]( int e )
+                {
+                    const bool hit = with_leaf_ref(e, [&]( const auto& lr ) { return detail::kernel(qr, lr); });
+                    return hit ? on_hit(e) : true;
+                });
+            return 0;
+        });
+    }
+
+    detail::LeafStore<Leaf> leaves_;
+    BVH<Volume>             bvh_;
+};
+
+
+/// Tree whose internal nodes are axis-aligned boxes (an AABB tree), over leaf objects of type Leaf.
+template <class Leaf>
+class AABBTree : public ObjectTree<Leaf, AABB>
+{
+public:
+    using ObjectTree<Leaf, AABB>::ObjectTree;
+    AABBTree() = default;
+};
+
+/// @cond
+template <class Leaf> AABBTree( std::vector<Leaf> ) -> AABBTree<Leaf>;
+template <class Leaf> AABBTree( std::vector<Leaf>, BuildOptions ) -> AABBTree<Leaf>;
+AABBTree( Eigen::MatrixXd ) -> AABBTree<Point>;
+AABBTree( Eigen::MatrixXd, BuildOptions ) -> AABBTree<Point>;
+/// @endcond
+
+
+/// Every intersecting pair (i, j) with i an object of A and j an object of B,
+/// found in one simultaneous descent of both trees. The trees may differ in
+/// node family and in leaf type. The verdict for each pair is
+/// intersects(A.object(i), B.object(j)).
+template <class LA, class VA, class LB, class VB>
+std::vector<std::pair<int, int>> collision_pairs( const ObjectTree<LA, VA>& A, const ObjectTree<LB, VB>& B )
+{
+    std::vector<std::pair<int, int>> out;
+    visit_pairs(A.bvh(), B.bvh(),
+        [&]( int a, int b ) { return ObjectTree<LA, VA>::nodes_might_meet(A.bvh(), a, B.bvh(), b); },
+        [&]( int ia, int ib )
+        {
+            const bool hit = A.with_leaf_ref(ia, [&]( const auto& ra )
+            {
+                return B.with_leaf_ref(ib, [&]( const auto& rb ) { return detail::kernel(ra, rb); });
+            });
+            if ( hit )
+            {
+                out.emplace_back(ia, ib);
+            }
+            return true;
+        });
+    return out;
+}
 
 } // end namespace ellipsoid_tree

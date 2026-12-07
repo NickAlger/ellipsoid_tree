@@ -1,16 +1,17 @@
+#pragma once
 // SPDX-License-Identifier: MIT
-#ifndef ELLIPSOID_TREE_BOX_FOREST_HPP
-#define ELLIPSOID_TREE_BOX_FOREST_HPP
+// Part of ellipsoid_tree — https://github.com/NickAlger/ellipsoid_tree
 
-/// \file box_forest.hpp
-/// Compact box-forest summaries of AABB trees, and point/box queries
-/// against them.
+/// @file
+/// @brief Compact box-forest summaries of bounding volume hierarchies, and
+/// candidate queries against them.
 ///
 /// A *box forest* is a small set of axis-aligned boxes summarizing a
 /// collection of geometric objects (e.g., the ellipsoid footprints owned
 /// by one distributed-memory rank).  `tree_cut` extracts a forest as a
-/// *cut* of an AABB tree: repeatedly splitting the largest box until the
-/// budget is reached, so far-apart clusters (multi-component subdomains)
+/// *cut* of a BVH of any node family: repeatedly splitting the node with
+/// the largest measure until the budget is reached, emitting each cut node's
+/// AABB, so far-apart clusters (multi-component subdomains)
 /// end up in separate tight boxes instead of one huge one.  `forest_query`
 /// finds which leaves of a tree touch any box of a forest — the
 /// conservative candidate query of the distributed halo protocol.
@@ -20,7 +21,7 @@
 /// only, never correctness — downstream consumers resolve candidates
 /// exactly.
 
-#include "ellipsoid_tree/aabb_tree.hpp"
+#include "ellipsoid_tree/bvh.hpp"
 
 #include <Eigen/Dense>
 
@@ -43,15 +44,16 @@ struct BoxForest
     bool empty() const { return lo.cols() == 0; }
 };
 
-/// Cut of an AABB tree with at most `max_boxes` boxes.
+/// Cut of a BVH with at most `max_boxes` boxes.
 ///
-/// Greedy refinement: starting from the root box, repeatedly replace the
-/// box with the largest measure (sum of edge lengths — robust for thin
-/// boxes, consistent with the descend heuristic of `visit_pairs`) by its
-/// two children, until the budget is exhausted or every cut member is a
-/// tree leaf.  Deterministic: ties break on the node id.  The returned
-/// boxes cover every leaf of the tree.
-inline BoxForest tree_cut( const AABBTree& tree, int max_boxes )
+/// Greedy refinement: starting from the root, repeatedly replace the node
+/// with the largest measure (mean width — robust for thin boxes, consistent
+/// with the descend heuristic of `visit_pairs`) by its two children, until
+/// the budget is exhausted or every cut member is a tree leaf.
+/// Deterministic: ties break on the node id.  The returned boxes are the
+/// cut nodes' AABBs and cover every leaf of the tree.
+template <class Volume>
+BoxForest tree_cut( const BVH<Volume>& tree, int max_boxes )
 {
     BoxForest forest;
     if ( tree.empty() || max_boxes < 1 )
@@ -61,10 +63,7 @@ inline BoxForest tree_cut( const AABBTree& tree, int max_boxes )
         return forest;
     }
 
-    const auto measure = [&tree]( int node )
-    {
-        return (tree.node_hi(node) - tree.node_lo(node)).sum();
-    };
+    const auto measure = [&tree]( int node ) { return tree.node_measure(node); };
 
     // Max-heap of (measure, node); node id breaks ties for determinism.
     using Entry = std::pair<double, int>;
@@ -105,31 +104,31 @@ inline BoxForest tree_cut( const AABBTree& tree, int max_boxes )
     return forest;
 }
 
-/// External indices of the tree leaves whose boxes touch ANY box of the
-/// forest, sorted ascending (deterministic order — required by the
+/// External indices of the tree leaves whose (padded) boxes touch ANY box
+/// of the forest, sorted ascending (deterministic order — required by the
 /// distributed determinism discipline) and unique.
 ///
 /// Typical use: `tree` bounds a rank's column points (or their leaf
 /// boxes); `forest` is a remote rank's footprint summary; the result is
 /// that rank's conservative candidate set.
-inline std::vector<int> forest_query( const AABBTree& tree,
-                                      const BoxForest& forest )
+template <class Volume>
+std::vector<int> forest_query( const BVH<Volume>& tree,
+                               const BoxForest&   forest )
 {
     std::vector<int> hits;
     if ( tree.empty() || forest.empty() )
     {
         return hits;
     }
-    const AABBTree forest_tree(forest.lo, forest.hi);
+    BuildOptions exact;
+    exact.relative_padding = 0.0; // the forest boxes are summaries already; keep them as given
+    const BVH<AABB> forest_tree(forest.lo, forest.hi, exact);
     visit_pairs(
         tree, forest_tree,
-        []( const Eigen::Ref<const Eigen::VectorXd>& alo,
-            const Eigen::Ref<const Eigen::VectorXd>& ahi,
-            const Eigen::Ref<const Eigen::VectorXd>& blo,
-            const Eigen::Ref<const Eigen::VectorXd>& bhi )
+        [&]( int a, int b )
         {
-            return (alo.array() <= bhi.array()).all()
-                && (blo.array() <= ahi.array()).all();
+            return detail::boxes_overlap(tree.node_lo(a), tree.node_hi(a),
+                                         forest_tree.node_lo(b), forest_tree.node_hi(b));
         },
         [&hits]( int leaf_index, int /*forest_box*/ )
         {
@@ -142,5 +141,3 @@ inline std::vector<int> forest_query( const AABBTree& tree,
 }
 
 } // end namespace ellipsoid_tree
-
-#endif // ELLIPSOID_TREE_BOX_FOREST_HPP

@@ -77,13 +77,13 @@ int main()
 
     Plot2D fig;
     DrawTreeOptions gray;
-    gray.node_boxes   = false;
+    gray.node_volumes = false;
     gray.object_style = Style{colors::gray(), 0.7, colors::transparent()};
     draw_tree(fig, mesh_a.cell_tree(), gray);
     draw_elements(fig, mesh_a.cell_tree(), std::vector<int>(touched_a.begin(), touched_a.end()),
                   Style{colors::vermillion(), 0.8, with_alpha(colors::vermillion(), 0.25)});
     DrawTreeOptions blue;
-    blue.node_boxes   = false;
+    blue.node_volumes = false;
     blue.object_style = Style{colors::blue(), 1.2, colors::transparent()};
     draw_tree(fig, mesh_b.cell_tree(), blue);
     fig.save_svg("mesh_mesh.svg", 780);

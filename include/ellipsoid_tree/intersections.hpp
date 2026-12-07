@@ -3,20 +3,28 @@
 // Part of ellipsoid_tree — https://github.com/NickAlger/ellipsoid_tree
 
 /// @file
-/// @brief The pairwise intersection table: intersects(A, B [, tau]) overloads for all
-/// combinations of {point, Box, Ball, Ellipsoid, Simplex} plus the query-only
+/// @brief The pairwise intersection table: intersects(A, B [, tau]) for every
+/// pair of {Point, AABB, Ball, Ellipsoid, Simplex} plus the query-only
 /// objects {Segment, Halfspace}, and the closest-point machinery behind the
 /// solver-backed cells.
 ///
-/// Both argument orders are provided for every pair.
+/// Each cell is implemented once, as a kernel on lightweight views
+/// (detail::PointRef, AABBRef, BallRef, EllipsoidRef, SimplexRef, ...). The
+/// public intersects() overloads are thin wrappers that build views (and an
+/// ellipsoid's eigendecomposition) and call the kernel; the trees call the
+/// same kernels on their packed storage, so a tree query and a brute-force
+/// loop over intersects() give the same verdicts bit for bit. Both argument
+/// orders call the same kernel, except for two objects of the same type.
 ///
 /// Semantics (see geometry.hpp): all objects are solid and closed, so touching
-/// counts as intersecting. Points are plain Eigen vectors. Every function
-/// consuming an Ellipsoid takes the scale tau at call time; a pair of
-/// ellipsoids shares a single common tau (for heterogeneous scales, fold the
-/// scale into Sigma). Cells backed by iterative solvers (ellipsoid-ellipsoid,
-/// ellipsoid-box) are exact up to solver tolerance: verdicts may go either way
-/// for configurations within ~1e-8 of exact tangency.
+/// counts as intersecting. The optional trailing tau scales every Ellipsoid
+/// argument about its center (Sigma <- tau^2 Sigma) and leaves other objects
+/// unchanged. Cells backed by iterative solvers (ellipsoid-ellipsoid,
+/// ball-ellipsoid, ellipsoid-box) are exact up to solver tolerance: verdicts
+/// may go either way for configurations within ~1e-8 of exact tangency.
+///
+/// Ellipsoids enter every kernel in principal axes, Sigma = Q diag(lambda) Q^T
+/// (see symmetric_eigen in geometry.hpp).
 ///
 /// The ellipsoid-ellipsoid test follows:
 ///   I. Gilitschenski and U. D. Hanebeck, "A Direct Method for Checking
@@ -25,9 +33,12 @@
 /// The simplex-simplex and box-simplex cells are decided by a small phase-I
 /// LP (detail/linear_feasibility.hpp): do the two convex hulls share a point.
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -178,30 +189,40 @@ struct BoxClosestPointOptions
 
 /// Closest point to p in the box, Euclidean metric: clamping, exact.
 inline ClosestPointResult
-closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p, const Box& B )
+closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
+                      const Eigen::Ref<const Eigen::VectorXd>& lo,
+                      const Eigen::Ref<const Eigen::VectorXd>& hi )
 {
-    Eigen::VectorXd x = p.cwiseMax(B.lo).cwiseMin(B.hi);
+    Eigen::VectorXd x = p.cwiseMax(lo).cwiseMin(hi);
     return ClosestPointResult{x, (x - p).squaredNorm()};
 }
 
-/// Closest point to p in the box, in the metric ||y||_M^2 = y^T M y with M
-/// symmetric positive definite. Projected cyclic coordinate descent, which
-/// converges to the unique minimizer for box constraints; the returned
+/// Closest point to p in the box, Euclidean metric: clamping, exact.
+inline ClosestPointResult
+closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p, const AABB& B )
+{
+    return closest_point_in_box(p, B.lo, B.hi);
+}
+
+/// Closest point to p in the box [lo, hi], in the metric ||y||_M^2 = y^T M y
+/// with M symmetric positive definite. Projected cyclic coordinate descent,
+/// which converges to the unique minimizer for box constraints; the returned
 /// distance_squared is an achieved value (an upper bound on the true minimum
 /// that converges to it).
 inline ClosestPointResult
 closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
-                      const Box&                               B,
+                      const Eigen::Ref<const Eigen::VectorXd>& lo,
+                      const Eigen::Ref<const Eigen::VectorXd>& hi,
                       const Eigen::Ref<const Eigen::MatrixXd>& M,
                       BoxClosestPointOptions                   opts = BoxClosestPointOptions() )
 {
     const int dim = p.size();
 
-    Eigen::VectorXd x = p.cwiseMax(B.lo).cwiseMin(B.hi); // warm start
-    Eigen::VectorXd r = M * (x - p);                     // half-gradient
+    Eigen::VectorXd x = p.cwiseMax(lo).cwiseMin(hi); // warm start
+    Eigen::VectorXd r = M * (x - p);                 // half-gradient
     double          f = (x - p).dot(r);
 
-    const double step_scale = 1.0 + (B.hi - B.lo).cwiseAbs().maxCoeff();
+    const double step_scale = 1.0 + (hi - lo).cwiseAbs().maxCoeff();
 
     for ( int sweep = 0; sweep < opts.max_sweeps; ++sweep )
     {
@@ -219,7 +240,7 @@ closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
                 continue; // cannot happen for SPD M
             }
             double x_new = x(kk) - r(kk) / mkk;
-            x_new = std::min(std::max(x_new, B.lo(kk)), B.hi(kk));
+            x_new = std::min(std::max(x_new, lo(kk)), hi(kk));
             const double step = x_new - x(kk);
             if ( step != 0.0 )
             {
@@ -240,14 +261,52 @@ closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
     return ClosestPointResult{x, std::max(f, 0.0)};
 }
 
+/// Closest point to p in the box, in the metric ||y||_M^2 = y^T M y; see the (lo, hi) overload.
+inline ClosestPointResult
+closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
+                      const AABB&                              B,
+                      const Eigen::Ref<const Eigen::MatrixXd>& M,
+                      BoxClosestPointOptions                   opts = BoxClosestPointOptions() )
+{
+    return closest_point_in_box(p, B.lo, B.hi, M, opts);
+}
+
+
+// ------------------------------------------------------------------
+//  Views and kernels (one implementation per cell)
+// ------------------------------------------------------------------
 
 namespace detail {
 
-inline Eigen::MatrixXd inverse_spd( const Eigen::Ref<const Eigen::MatrixXd>& Sigma )
+using VecRef = Eigen::Ref<const Eigen::VectorXd>;
+using MatRef = Eigen::Ref<const Eigen::MatrixXd>;
+
+/// View of a point.
+struct PointRef     { VecRef x; };
+/// View of an axis-aligned box.
+struct AABBRef      { VecRef lo; VecRef hi; };
+/// View of a ball.
+struct BallRef      { VecRef c; double r; };
+/// View of an ellipsoid in principal axes: {x : sum_k (Q^T (x - mu))_k^2 / lambda_k <= 1}.
+struct EllipsoidRef { VecRef mu; MatRef Q; VecRef lambda; };
+/// View of a simplex; A/b optionally point at its precomputed affine-coordinate map.
+struct SimplexRef   { MatRef V; const Eigen::MatrixXd* A; const Eigen::VectorXd* b; };
+/// View of a segment.
+struct SegmentRef   { VecRef a; VecRef b; };
+/// View of a halfspace.
+struct HalfspaceRef { VecRef normal; double offset; };
+
+// Calls fn(A, b) with the simplex's affine-coordinate map, computing it when
+// it was not precomputed. Same routine either way, so results agree.
+template <class Fn>
+inline auto with_affine_map( const SimplexRef& S, Fn&& fn )
 {
-    const int dim = Sigma.rows();
-    Eigen::MatrixXd Minv = Sigma.ldlt().solve(Eigen::MatrixXd::Identity(dim, dim));
-    return 0.5 * (Minv + Minv.transpose()); // enforce exact symmetry
+    if ( S.A != nullptr && S.b != nullptr )
+    {
+        return fn(*S.A, *S.b);
+    }
+    std::pair<Eigen::MatrixXd, Eigen::VectorXd> Ab = simplex_transform(S.V);
+    return fn(Ab.first, Ab.second);
 }
 
 // Containment tolerance for measure-zero membership questions (a point lying
@@ -256,27 +315,6 @@ inline double membership_tolerance( const Eigen::Ref<const Eigen::MatrixXd>& V,
                                     const Eigen::Ref<const Eigen::VectorXd>& p )
 {
     return 1.0e-9 * (1.0 + V.cwiseAbs().maxCoeff() + p.cwiseAbs().maxCoeff());
-}
-
-// min over t in [0, 1] of (a + t (b - a) - mu)^T Minv (a + t (b - a) - mu),
-// for callers that hold a precomputed Minv = Sigma^{-1}.
-inline double segment_mahalanobis_min( const Eigen::Ref<const Eigen::VectorXd>& a,
-                                       const Eigen::Ref<const Eigen::VectorXd>& b,
-                                       const Eigen::Ref<const Eigen::VectorXd>& mu,
-                                       const Eigen::Ref<const Eigen::MatrixXd>& Minv )
-{
-    const Eigen::VectorXd w  = a - mu;
-    const Eigen::VectorXd u  = b - a;
-    const Eigen::VectorXd zw = Minv * w;
-    const double c0 = w.dot(zw);
-    const double c1 = u.dot(zw);
-    const double c2 = u.dot(Minv * u);
-    double t = 0.0;
-    if ( c2 > 0.0 )
-    {
-        t = std::min(1.0, std::max(0.0, -c1 / c2));
-    }
-    return c0 + 2.0 * c1 * t + c2 * t * t;
 }
 
 // Is alpha_a + t * alpha_u componentwise nonnegative for some t in [0, 1]?
@@ -314,93 +352,154 @@ inline bool segment_affine_feasible( const Eigen::Ref<const Eigen::VectorXd>& al
     return true;
 }
 
-} // end namespace detail
-
-
-// ------------------------------------------------------------------
-//  Closed-form cells
-// ------------------------------------------------------------------
-
-/// Whether point p lies in box B (componentwise coordinate-bounds test).
-inline bool intersects( const Eigen::Ref<const Eigen::VectorXd>& p, const Box& B )
+// min over t in [0, 1] of c0 + 2 c1 t + c2 t^2 (a convex quadratic).
+inline double min_quadratic_on_unit_interval( double c0, double c1, double c2 )
 {
-    return (B.lo.array() <= p.array()).all() && (p.array() <= B.hi.array()).all();
-}
-
-/// Whether point p lies in ball B (distance to center vs radius).
-inline bool intersects( const Eigen::Ref<const Eigen::VectorXd>& p, const Ball& B )
-{
-    return (p - B.center).squaredNorm() <= B.radius * B.radius;
-}
-
-/// Whether point p lies in ellipsoid E(tau) (Mahalanobis test via an LDLT solve).
-inline bool intersects( const Eigen::Ref<const Eigen::VectorXd>& p, const Ellipsoid& E, double tau )
-{
-    Eigen::VectorXd z = p - E.mu;
-    return E.Sigma.ldlt().solve(z).dot(z) <= tau * tau;
-}
-
-/// Whether point p lies in halfspace H (closed-form normal . p <= offset).
-inline bool intersects( const Eigen::Ref<const Eigen::VectorXd>& p, const Halfspace& H )
-{
-    return H.normal.dot(p) <= H.offset;
-}
-
-/// Whether boxes A and B overlap (per-axis interval overlap).
-inline bool intersects( const Box& A, const Box& B )
-{
-    return (A.lo.array() <= B.hi.array()).all() && (B.lo.array() <= A.hi.array()).all();
-}
-
-/// Whether box A and ball B overlap (distance from the center to its clamped closest point in the box vs radius).
-inline bool intersects( const Box& A, const Ball& B )
-{
-    Eigen::VectorXd closest = B.center.cwiseMax(A.lo).cwiseMin(A.hi);
-    return (closest - B.center).squaredNorm() <= B.radius * B.radius;
-}
-
-/// Whether box A meets halfspace H (support function: min of normal . x over the box vs offset).
-inline bool intersects( const Box& A, const Halfspace& H )
-{
-    double support = 0.0; // min over the box of normal . x
-    for ( int kk = 0; kk < A.lo.size(); ++kk )
+    double t = 0.0;
+    if ( c2 > 0.0 )
     {
-        support += std::min(H.normal(kk) * A.lo(kk), H.normal(kk) * A.hi(kk));
+        t = std::min(1.0, std::max(0.0, -c1 / c2));
     }
-    return support <= H.offset;
+    return c0 + 2.0 * c1 * t + c2 * t * t;
 }
 
-/// Whether balls A and B overlap (center distance vs the sum of radii).
-inline bool intersects( const Ball& A, const Ball& B )
+// Shape matrix Sigma = Q diag(lambda) Q^T, symmetrized.
+inline Eigen::MatrixXd ellipsoid_sigma( const EllipsoidRef& E )
 {
-    const double r = A.radius + B.radius;
-    return (A.center - B.center).squaredNorm() <= r * r;
+    Eigen::MatrixXd S = E.Q * E.lambda.asDiagonal() * E.Q.transpose();
+    return 0.5 * (S + S.transpose());
 }
 
-/// Whether ball A meets halfspace H (closed-form support-function comparison against the offset).
-inline bool intersects( const Ball& A, const Halfspace& H )
+// Inverse shape matrix Sigma^{-1} = Q diag(1/lambda) Q^T, symmetrized.
+inline Eigen::MatrixXd ellipsoid_sigma_inverse( const EllipsoidRef& E )
 {
-    return H.normal.dot(A.center) - A.radius * H.normal.norm() <= H.offset;
+    Eigen::MatrixXd S = E.Q * E.lambda.cwiseInverse().asDiagonal() * E.Q.transpose();
+    return 0.5 * (S + S.transpose());
 }
 
-/// Whether ellipsoid E(tau) meets halfspace H (support test: normal . mu - tau*sqrt(normal^T Sigma normal) vs offset).
-inline bool intersects( const Ellipsoid& E, const Halfspace& H, double tau )
+// Half-widths of the ellipsoid's tight bounding box: sqrt(Sigma_kk).
+inline Eigen::VectorXd ellipsoid_half_widths( const EllipsoidRef& E )
 {
-    // min over E(tau) of normal . x = normal . mu - tau * sqrt(normal^T Sigma normal)
-    const double spread = std::sqrt(H.normal.dot(E.Sigma * H.normal));
-    return H.normal.dot(E.mu) - tau * spread <= H.offset;
+    return (E.Q.array().square().matrix() * E.lambda).cwiseMax(0.0).cwiseSqrt();
 }
 
-/// Whether simplex S meets halfspace H (support function: min of normal . x over the vertices vs offset).
-inline bool intersects( const Simplex& S, const Halfspace& H )
+// Support value sqrt(u^T Sigma u) = max over the centered ellipsoid of u . x.
+inline double ellipsoid_support( const EllipsoidRef& E, const Eigen::Ref<const Eigen::VectorXd>& u )
 {
-    return (H.normal.transpose() * S.V).minCoeff() <= H.offset;
+    Eigen::VectorXd z = E.Q.transpose() * u;
+    return std::sqrt(std::max(z.dot(E.lambda.cwiseProduct(z)), 0.0));
 }
 
-/// Whether segment S meets box B (slab method along the segment's parameter).
-inline bool intersects( const Segment& S, const Box& B )
+inline bool boxes_overlap( const VecRef& alo, const VecRef& ahi, const VecRef& blo, const VecRef& bhi )
 {
-    // Slab method on x(t) = a + t (b - a), t in [0, 1].
+    return (alo.array() <= bhi.array()).all() && (blo.array() <= ahi.array()).all();
+}
+
+// ---- point cells ----
+
+inline bool kernel( const PointRef& P, const PointRef& Q ) { return (P.x.array() == Q.x.array()).all(); }
+
+inline bool kernel( const PointRef& P, const AABBRef& B )
+{
+    return (B.lo.array() <= P.x.array()).all() && (P.x.array() <= B.hi.array()).all();
+}
+
+inline bool kernel( const PointRef& P, const BallRef& B )
+{
+    return (P.x - B.c).squaredNorm() <= B.r * B.r;
+}
+
+inline bool kernel( const PointRef& P, const EllipsoidRef& E )
+{
+    Eigen::VectorXd z = E.Q.transpose() * (P.x - E.mu);
+    return z.cwiseAbs2().cwiseQuotient(E.lambda).sum() <= 1.0;
+}
+
+// Point in simplex. Full-dimensional (dim+1 vertices): affine coordinates
+// all nonnegative. Lower-dimensional: membership is a measure-zero question,
+// decided within a small relative tolerance.
+inline bool kernel( const PointRef& P, const SimplexRef& S )
+{
+    const int dim = static_cast<int>(S.V.rows());
+    if ( S.V.cols() == dim + 1 )
+    {
+        return with_affine_map(S, [&]( const Eigen::MatrixXd& A, const Eigen::VectorXd& b )
+        {
+            return ((A * P.x + b).array() >= 0.0).all();
+        });
+    }
+    const double tol = membership_tolerance(S.V, P.x);
+    return closest_point_in_simplex(P.x, S.V).distance_squared <= tol * tol;
+}
+
+// Point on segment: membership within a small relative tolerance.
+inline bool kernel( const PointRef& P, const SegmentRef& S )
+{
+    Eigen::MatrixXd V(S.a.size(), 2);
+    V.col(0) = S.a;
+    V.col(1) = S.b;
+    const double tol = membership_tolerance(V, P.x);
+    return closest_point_in_simplex(P.x, V).distance_squared <= tol * tol;
+}
+
+inline bool kernel( const PointRef& P, const HalfspaceRef& H ) { return H.normal.dot(P.x) <= H.offset; }
+
+// ---- box cells ----
+
+inline bool kernel( const AABBRef& A, const AABBRef& B ) { return boxes_overlap(A.lo, A.hi, B.lo, B.hi); }
+
+inline bool kernel( const AABBRef& A, const BallRef& B )
+{
+    Eigen::VectorXd closest = B.c.cwiseMax(A.lo).cwiseMin(A.hi);
+    return (closest - B.c).squaredNorm() <= B.r * B.r;
+}
+
+// Closest point to mu in the box under the Sigma^{-1} metric, by projected
+// coordinate descent, vs 1; bounding-box reject first.
+inline bool kernel( const AABBRef& A, const EllipsoidRef& E )
+{
+    Eigen::VectorXd w = ellipsoid_half_widths(E);
+    Eigen::VectorXd elo = E.mu - w;
+    Eigen::VectorXd ehi = E.mu + w;
+    if ( !boxes_overlap(A.lo, A.hi, elo, ehi) )
+    {
+        return false;
+    }
+    BoxClosestPointOptions opts;
+    opts.stop_below = 1.0;
+    return closest_point_in_box(E.mu, A.lo, A.hi, ellipsoid_sigma_inverse(E), opts).distance_squared <= 1.0;
+}
+
+// Box and simplex intersect iff exists alpha >= 0, sum(alpha) = 1, with
+// lo <= V alpha <= hi; the two-sided bound becomes equalities with slack
+// variables s, t >= 0: V alpha - s = lo, s + t = hi - lo.
+inline bool kernel( const AABBRef& A, const SimplexRef& S )
+{
+    Eigen::VectorXd slo = S.V.rowwise().minCoeff();
+    Eigen::VectorXd shi = S.V.rowwise().maxCoeff();
+    if ( !boxes_overlap(A.lo, A.hi, slo, shi) )
+    {
+        return false; // cheap certificate of separation
+    }
+    const int d = static_cast<int>(A.lo.size());
+    const int K = static_cast<int>(S.V.cols());
+
+    Eigen::MatrixXd M = Eigen::MatrixXd::Zero(2 * d + 1, K + 2 * d);
+    Eigen::VectorXd rhs(2 * d + 1);
+    M.topLeftCorner(d, K)          = S.V;
+    M.block(0, K, d, d)            = -Eigen::MatrixXd::Identity(d, d);
+    M.block(d, K, d, d)            = Eigen::MatrixXd::Identity(d, d);
+    M.block(d, K + d, d, d)        = Eigen::MatrixXd::Identity(d, d);
+    M.row(2 * d).head(K).setOnes();
+    rhs.head(d)       = A.lo;
+    rhs.segment(d, d) = A.hi - A.lo;
+    rhs(2 * d)        = 1.0;
+    return linear_feasibility(M, rhs);
+}
+
+// Slab method on x(t) = a + t (b - a), t in [0, 1].
+inline bool kernel( const AABBRef& B, const SegmentRef& S )
+{
     double t_lo = 0.0;
     double t_hi = 1.0;
     for ( int kk = 0; kk < S.a.size(); ++kk )
@@ -432,120 +531,181 @@ inline bool intersects( const Segment& S, const Box& B )
     return true;
 }
 
-/// Whether segment S meets ball B (distance from its closest point to the center vs radius).
-inline bool intersects( const Segment& S, const Ball& B )
+// Support function: min of normal . x over the box vs offset.
+inline bool kernel( const AABBRef& A, const HalfspaceRef& H )
+{
+    double support = 0.0;
+    for ( int kk = 0; kk < A.lo.size(); ++kk )
+    {
+        support += std::min(H.normal(kk) * A.lo(kk), H.normal(kk) * A.hi(kk));
+    }
+    return support <= H.offset;
+}
+
+// ---- ball cells ----
+
+inline bool kernel( const BallRef& A, const BallRef& B )
+{
+    const double r = A.r + B.r;
+    return (A.c - B.c).squaredNorm() <= r * r;
+}
+
+// Euclidean distance from the ball center to the ellipsoid vs the radius.
+// In the ellipsoid's principal axes, with y = Q^T (c - mu), the Lagrangian
+// dual of min ||x - y||^2 s.t. sum x_k^2 / lambda_k <= 1 is
+//   g(t) = sum_k y_k^2 t / (lambda_k + t) - t,   t >= 0,
+// concave, with max g = squared distance. Any t with g(t) > r^2 certifies
+// separation; the maximizer satisfies t* <= sqrt(lambda_max) ||y||.
+inline bool kernel( const BallRef& B, const EllipsoidRef& E )
+{
+    Eigen::VectorXd y = E.Q.transpose() * (B.c - E.mu);
+    if ( y.cwiseAbs2().cwiseQuotient(E.lambda).sum() <= 1.0 )
+    {
+        return true; // center inside
+    }
+    if ( B.r <= 0.0 )
+    {
+        return false;
+    }
+    const double r2    = B.r * B.r;
+    const double t_max = std::sqrt(E.lambda.maxCoeff()) * y.norm();
+    auto neg_g = [&]( double s ) // t = s * t_max, s in [0, 1]: scale-free search
+    {
+        const double t = s * t_max;
+        double acc = -t;
+        for ( int kk = 0; kk < y.size(); ++kk )
+        {
+            acc += y(kk) * y(kk) * t / (E.lambda(kk) + t);
+        }
+        return -acc;
+    };
+    MinimizeScalarOptions opts;
+    opts.stop_below = -r2;
+    return -minimize_scalar(neg_g, 0.0, 1.0, opts).f <= r2;
+}
+
+// Euclidean distance from the center to the simplex, via face enumeration, vs radius.
+inline bool kernel( const BallRef& B, const SimplexRef& S )
+{
+    return closest_point_in_simplex(B.c, S.V).distance_squared <= B.r * B.r;
+}
+
+// Distance from the segment's closest point to the center vs radius.
+inline bool kernel( const BallRef& B, const SegmentRef& S )
 {
     const Eigen::VectorXd u  = S.b - S.a;
     const double          uu = u.squaredNorm();
     double t = 0.0;
     if ( uu > 0.0 )
     {
-        t = std::min(1.0, std::max(0.0, u.dot(B.center - S.a) / uu));
+        t = std::min(1.0, std::max(0.0, u.dot(B.c - S.a) / uu));
     }
-    return (S.a + t * u - B.center).squaredNorm() <= B.radius * B.radius;
+    return (S.a + t * u - B.c).squaredNorm() <= B.r * B.r;
 }
 
-/// Whether segment S meets ellipsoid E(tau) (closed-form 1D minimization of the Mahalanobis quadratic over the segment).
-inline bool intersects( const Segment& S, const Ellipsoid& E, double tau )
+inline bool kernel( const BallRef& A, const HalfspaceRef& H )
 {
-    // q(t) = (a + t u - mu)^T Sigma^{-1} (a + t u - mu) is a convex quadratic;
-    // minimize over t in [0, 1] in closed form.
-    const Eigen::VectorXd w = S.a - E.mu;
-    const Eigen::VectorXd u = S.b - S.a;
-    Eigen::LDLT<Eigen::MatrixXd> ldlt(E.Sigma);
-    const Eigen::VectorXd zw = ldlt.solve(w);
-    const Eigen::VectorXd zu = ldlt.solve(u);
-    const double c0 = w.dot(zw);
-    const double c1 = u.dot(zw);
-    const double c2 = u.dot(zu);
-    double t = 0.0;
-    if ( c2 > 0.0 )
-    {
-        t = std::min(1.0, std::max(0.0, -c1 / c2));
-    }
-    return c0 + 2.0 * c1 * t + c2 * t * t <= tau * tau;
+    return H.normal.dot(A.c) - A.r * H.normal.norm() <= H.offset;
 }
 
+// ---- ellipsoid cells ----
 
-// ------------------------------------------------------------------
-//  Simplex membership cells
-// ------------------------------------------------------------------
-
-/// Point in simplex. For a full-dimensional simplex (dim+1 vertices) this is
-/// the exact barycentric test; a degenerate (zero-volume) full-dimensional
-/// simplex yields false. For a lower-dimensional simplex, membership is a
-/// measure-zero question and is decided within a small relative tolerance.
-inline bool intersects( const Eigen::Ref<const Eigen::VectorXd>& p, const Simplex& S )
+// Exact ellipsoid-ellipsoid overlap (Gilitschenski & Hanebeck 2014). With
+// S = Sigma_B^{-1/2}, the symmetric eigendecomposition S Sigma_A S = P diag(l) P^T
+// gives the generalized eigenpairs, v = P^T S (mu_A - mu_B), and the
+// ellipsoids overlap iff min over s in [0,1] of
+//   K(s) = 1 - s(1-s) * sum_i v_i^2 / (1 + s (l_i - 1))
+// is nonnegative. Any s with K(s) < 0 certifies separation, so the
+// minimization exits early on that evidence. Two cheap certificates run
+// first: disjoint bounding boxes, and a separating hyperplane normal to the
+// center line.
+inline bool kernel( const EllipsoidRef& A, const EllipsoidRef& B )
 {
-    const int dim = S.V.rows();
-    const int K   = S.V.cols();
-
-    if ( K == dim + 1 )
+    Eigen::VectorXd wa = ellipsoid_half_widths(A);
+    Eigen::VectorXd wb = ellipsoid_half_widths(B);
+    Eigen::VectorXd alo = A.mu - wa, ahi = A.mu + wa;
+    Eigen::VectorXd blo = B.mu - wb, bhi = B.mu + wb;
+    if ( !boxes_overlap(alo, ahi, blo, bhi) )
     {
-        Eigen::MatrixXd Mb(dim + 1, dim + 1); // [V; 1^T] alpha = [p; 1]
-        Mb.topRows(dim) = S.V;
-        Mb.row(dim).setOnes();
-        Eigen::VectorXd rhs(dim + 1);
-        rhs.head(dim) = p;
-        rhs(dim) = 1.0;
-        Eigen::VectorXd alpha = Mb.partialPivLu().solve(rhs);
-        return (alpha.array() >= 0.0).all();
+        return false;
+    }
+    const Eigen::VectorXd u = B.mu - A.mu;
+    if ( u.squaredNorm() > ellipsoid_support(A, u) + ellipsoid_support(B, u) )
+    {
+        return false;
     }
 
-    const double tol = detail::membership_tolerance(S.V, p);
-    return closest_point_in_simplex(p, S.V).distance_squared <= tol * tol;
-}
-
-/// Whether ball B and simplex S overlap (Euclidean distance from the center to the simplex, via face enumeration, vs radius).
-inline bool intersects( const Ball& B, const Simplex& S )
-{
-    return closest_point_in_simplex(B.center, S.V).distance_squared <= B.radius * B.radius;
-}
-
-/// Whether segment seg meets simplex S (coordinate-interval feasibility for a full-dimensional simplex, else a tolerance-based 1D distance minimization).
-inline bool intersects( const Segment& seg, const Simplex& S )
-{
-    const int dim = S.V.rows();
-    const int K   = S.V.cols();
-
-    if ( K == dim + 1 )
+    Eigen::MatrixXd S = B.Q * B.lambda.cwiseSqrt().cwiseInverse().asDiagonal() * B.Q.transpose();
+    Eigen::MatrixXd M = S * ellipsoid_sigma(A) * S;
+    M = 0.5 * (M + M.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(M);
+    if ( es.info() != Eigen::Success )
     {
-        // Affine coords along the segment are linear in t: intersect the
-        // intervals where each coordinate is nonnegative.
-        std::pair<Eigen::MatrixXd, Eigen::VectorXd> Ab = simplex_transform(S.V);
-        const Eigen::VectorXd alpha_a = Ab.first * seg.a + Ab.second;
-        const Eigen::VectorXd alpha_u = Ab.first * (seg.b - seg.a);
-        return detail::segment_affine_feasible(alpha_a, alpha_u);
+        throw std::runtime_error(
+            "ellipsoid_tree::intersects(Ellipsoid, Ellipsoid): eigensolve failed");
     }
+    const Eigen::VectorXd lambdas = es.eigenvalues();
+    const Eigen::VectorXd v       = es.eigenvectors().transpose() * (S * (A.mu - B.mu));
 
-    // Lower-dimensional simplex: distance from the segment to the simplex is
-    // convex in t (distance to a convex set composed with an affine map), so
-    // a 1D minimization is globally correct; membership within tolerance.
-    const double tol  = detail::membership_tolerance(S.V, seg.a);
-    const double tol2 = tol * tol;
-    auto dist2 = [&](double t)
+    auto K = [&](double s)
     {
-        Eigen::VectorXd x = seg.a + t * (seg.b - seg.a);
-        return closest_point_in_simplex(x, S.V).distance_squared;
+        double acc = 0.0;
+        for ( int ii = 0; ii < lambdas.size(); ++ii )
+        {
+            acc += (v(ii) * v(ii)) / (1.0 + s * (lambdas(ii) - 1.0));
+        }
+        return 1.0 - s * (1.0 - s) * acc;
     };
-    detail::MinimizeScalarOptions opts;
-    opts.stop_below = tol2;
-    return detail::minimize_scalar(dist2, 0.0, 1.0, opts).f <= tol2;
+
+    MinimizeScalarOptions opts;
+    opts.stop_below = 0.0;
+    return minimize_scalar(K, 0.0, 1.0, opts).f >= 0.0;
 }
 
-
-// ------------------------------------------------------------------
-//  LP-backed cells: convex hull vs convex hull
-// ------------------------------------------------------------------
-
-/// Simplices A and B intersect iff some point is a convex combination of both
-/// vertex sets: exists alpha, beta >= 0 with sum(alpha) = sum(beta) = 1 and
-/// V_A alpha = V_B beta — a linear feasibility problem. Works for any vertex
-/// counts (arbitrary convex hulls of point sets), including lower-dimensional
-/// simplices, with the LP's epsilon-tolerance semantics.
-inline bool intersects( const Simplex& A, const Simplex& B )
+// Closest point to mu in the simplex under the Sigma^{-1} metric, by face
+// enumeration, vs 1; bounding-box reject first.
+inline bool kernel( const EllipsoidRef& E, const SimplexRef& S )
 {
-    if ( !intersects(bounding_box(A), bounding_box(B)) )
+    Eigen::VectorXd w = ellipsoid_half_widths(E);
+    Eigen::VectorXd elo = E.mu - w;
+    Eigen::VectorXd ehi = E.mu + w;
+    Eigen::VectorXd slo = S.V.rowwise().minCoeff();
+    Eigen::VectorXd shi = S.V.rowwise().maxCoeff();
+    if ( !boxes_overlap(elo, ehi, slo, shi) )
+    {
+        return false;
+    }
+    return closest_point_in_simplex(E.mu, S.V, ellipsoid_sigma_inverse(E)).distance_squared <= 1.0;
+}
+
+// In whitened coordinates z = diag(lambda)^{-1/2} Q^T (x - mu) the ellipsoid
+// is the unit ball; minimize ||z(t)||^2 over the segment in closed form.
+inline bool kernel( const EllipsoidRef& E, const SegmentRef& S )
+{
+    const Eigen::VectorXd iw = E.lambda.cwiseSqrt().cwiseInverse();
+    const Eigen::VectorXd w  = iw.cwiseProduct(E.Q.transpose() * (S.a - E.mu));
+    const Eigen::VectorXd u  = iw.cwiseProduct(E.Q.transpose() * (S.b - S.a));
+    return min_quadratic_on_unit_interval(w.squaredNorm(), u.dot(w), u.squaredNorm()) <= 1.0;
+}
+
+// min over the ellipsoid of normal . x = normal . mu - sqrt(normal^T Sigma normal).
+inline bool kernel( const EllipsoidRef& E, const HalfspaceRef& H )
+{
+    return H.normal.dot(E.mu) - ellipsoid_support(E, H.normal) <= H.offset;
+}
+
+// ---- simplex cells ----
+
+// Simplices A and B intersect iff some point is a convex combination of both
+// vertex sets: exists alpha, beta >= 0 with sum(alpha) = sum(beta) = 1 and
+// V_A alpha = V_B beta — a linear feasibility problem. Works for any vertex
+// counts (arbitrary convex hulls of point sets), including lower-dimensional
+// simplices, with the LP's epsilon-tolerance semantics.
+inline bool kernel( const SimplexRef& A, const SimplexRef& B )
+{
+    Eigen::VectorXd alo = A.V.rowwise().minCoeff(), ahi = A.V.rowwise().maxCoeff();
+    Eigen::VectorXd blo = B.V.rowwise().minCoeff(), bhi = B.V.rowwise().maxCoeff();
+    if ( !boxes_overlap(alo, ahi, blo, bhi) )
     {
         return false; // cheap certificate of separation
     }
@@ -561,161 +721,140 @@ inline bool intersects( const Simplex& A, const Simplex& B )
     M.row(d + 1).tail(KB).setOnes();
     rhs(d)     = 1.0;
     rhs(d + 1) = 1.0;
-    return detail::linear_feasibility(M, rhs);
+    return linear_feasibility(M, rhs);
 }
 
-/// Box and simplex intersect iff exists alpha >= 0, sum(alpha) = 1, with
-/// lo <= V alpha <= hi; the two-sided bound becomes equalities with slack
-/// variables s, t >= 0: V alpha - s = lo, s + t = hi - lo.
-inline bool intersects( const Box& A, const Simplex& S )
+// Coordinate-interval feasibility for a full-dimensional simplex, else a
+// tolerance-based 1D distance minimization.
+inline bool kernel( const SimplexRef& S, const SegmentRef& seg )
 {
-    if ( !intersects(A, bounding_box(S)) )
+    const int dim = static_cast<int>(S.V.rows());
+    if ( S.V.cols() == dim + 1 )
     {
-        return false; // cheap certificate of separation
-    }
-    const int d = static_cast<int>(A.lo.size());
-    const int K = static_cast<int>(S.V.cols());
-
-    Eigen::MatrixXd M = Eigen::MatrixXd::Zero(2 * d + 1, K + 2 * d);
-    Eigen::VectorXd rhs(2 * d + 1);
-    M.topLeftCorner(d, K)          = S.V;
-    M.block(0, K, d, d)            = -Eigen::MatrixXd::Identity(d, d);
-    M.block(d, K, d, d)            = Eigen::MatrixXd::Identity(d, d);
-    M.block(d, K + d, d, d)        = Eigen::MatrixXd::Identity(d, d);
-    M.row(2 * d).head(K).setOnes();
-    rhs.head(d)     = A.lo;
-    rhs.segment(d, d) = A.hi - A.lo;
-    rhs(2 * d)      = 1.0;
-    return detail::linear_feasibility(M, rhs);
-}
-
-
-// ------------------------------------------------------------------
-//  Ellipsoid solver-backed cells
-// ------------------------------------------------------------------
-
-/// Exact ellipsoid-ellipsoid overlap (Gilitschenski & Hanebeck 2014): with the
-/// generalized eigendecomposition Sigma_A Phi = Sigma_B Phi Lambda,
-/// Phi^T Sigma_B Phi = I, and v = Phi^T (mu_A - mu_B), the ellipsoids overlap
-/// iff min over s in [0,1] of
-///   K(s) = 1 - s(1-s)/tau^2 * sum_i v_i^2 / (1 + s (lambda_i - 1))
-/// is nonnegative. Any s with K(s) < 0 certifies separation, so the
-/// minimization exits early on that evidence.
-inline bool intersects( const Ellipsoid& A, const Ellipsoid& B, double tau )
-{
-    if ( !intersects(bounding_box(A, tau), bounding_box(B, tau)) )
-    {
-        return false; // cheap certificate of separation
-    }
-
-    Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> es(A.Sigma, B.Sigma);
-    if ( es.info() != Eigen::Success )
-    {
-        throw std::runtime_error(
-            "ellipsoid_tree::intersects(Ellipsoid, Ellipsoid): generalized eigensolve failed (Sigma not SPD?)");
-    }
-    const Eigen::VectorXd lambdas = es.eigenvalues();
-    const Eigen::VectorXd v       = es.eigenvectors().transpose() * (A.mu - B.mu);
-
-    auto K = [&](double s)
-    {
-        double acc = 0.0;
-        for ( int ii = 0; ii < lambdas.size(); ++ii )
+        // Affine coords along the segment are linear in t: intersect the
+        // intervals where each coordinate is nonnegative.
+        return with_affine_map(S, [&]( const Eigen::MatrixXd& A, const Eigen::VectorXd& b )
         {
-            acc += (v(ii) * v(ii)) / (1.0 + s * (lambdas(ii) - 1.0));
-        }
-        return 1.0 - (s * (1.0 - s) / (tau * tau)) * acc;
+            return segment_affine_feasible(A * seg.a + b, A * (seg.b - seg.a));
+        });
+    }
+
+    // Lower-dimensional simplex: distance from the segment to the simplex is
+    // convex in t (distance to a convex set composed with an affine map), so
+    // a 1D minimization is globally correct; membership within tolerance.
+    const double tol  = membership_tolerance(S.V, seg.a);
+    const double tol2 = tol * tol;
+    auto dist2 = [&](double t)
+    {
+        Eigen::VectorXd x = seg.a + t * (seg.b - seg.a);
+        return closest_point_in_simplex(x, S.V).distance_squared;
     };
-
-    detail::MinimizeScalarOptions opts;
-    opts.stop_below = 0.0;
-    return detail::minimize_scalar(K, 0.0, 1.0, opts).f >= 0.0;
+    MinimizeScalarOptions opts;
+    opts.stop_below = tol2;
+    return minimize_scalar(dist2, 0.0, 1.0, opts).f <= tol2;
 }
 
-/// Whether ball B and ellipsoid E(tau) overlap: treats the ball as an ellipsoid (Sigma = (radius/tau)^2 I) and applies the Gilitschenski-Hanebeck test.
-inline bool intersects( const Ball& B, const Ellipsoid& E, double tau )
+inline bool kernel( const SimplexRef& S, const HalfspaceRef& H )
 {
-    if ( B.radius <= 0.0 )
-    {
-        return intersects(B.center, E, tau);
-    }
-    // The ball is the ellipsoid with Sigma = (radius/tau)^2 I at scale tau.
-    const int dim = B.center.size();
-    const double s = (B.radius / tau) * (B.radius / tau);
-    Ellipsoid ball_as_ellipsoid{B.center, s * Eigen::MatrixXd::Identity(dim, dim)};
-    return intersects(E, ball_as_ellipsoid, tau);
+    return (H.normal.transpose() * S.V).minCoeff() <= H.offset;
 }
 
-/// Whether box A and ellipsoid E(tau) overlap (closest point to mu in the box under the Sigma^{-1} metric, by projected coordinate descent, vs tau^2).
-inline bool intersects( const Box& A, const Ellipsoid& E, double tau )
+// ---- reversed argument orders (same kernel, so the verdict is identical) ----
+
+inline bool kernel( const AABBRef& a, const PointRef& b )         { return kernel(b, a); }
+inline bool kernel( const BallRef& a, const PointRef& b )         { return kernel(b, a); }
+inline bool kernel( const EllipsoidRef& a, const PointRef& b )    { return kernel(b, a); }
+inline bool kernel( const SimplexRef& a, const PointRef& b )      { return kernel(b, a); }
+inline bool kernel( const SegmentRef& a, const PointRef& b )      { return kernel(b, a); }
+inline bool kernel( const HalfspaceRef& a, const PointRef& b )    { return kernel(b, a); }
+inline bool kernel( const BallRef& a, const AABBRef& b )          { return kernel(b, a); }
+inline bool kernel( const EllipsoidRef& a, const AABBRef& b )     { return kernel(b, a); }
+inline bool kernel( const SimplexRef& a, const AABBRef& b )       { return kernel(b, a); }
+inline bool kernel( const SegmentRef& a, const AABBRef& b )       { return kernel(b, a); }
+inline bool kernel( const HalfspaceRef& a, const AABBRef& b )     { return kernel(b, a); }
+inline bool kernel( const EllipsoidRef& a, const BallRef& b )     { return kernel(b, a); }
+inline bool kernel( const SimplexRef& a, const BallRef& b )       { return kernel(b, a); }
+inline bool kernel( const SegmentRef& a, const BallRef& b )       { return kernel(b, a); }
+inline bool kernel( const HalfspaceRef& a, const BallRef& b )     { return kernel(b, a); }
+inline bool kernel( const SimplexRef& a, const EllipsoidRef& b )  { return kernel(b, a); }
+inline bool kernel( const SegmentRef& a, const EllipsoidRef& b )  { return kernel(b, a); }
+inline bool kernel( const HalfspaceRef& a, const EllipsoidRef& b ){ return kernel(b, a); }
+inline bool kernel( const SegmentRef& a, const SimplexRef& b )    { return kernel(b, a); }
+inline bool kernel( const HalfspaceRef& a, const SimplexRef& b )  { return kernel(b, a); }
+
+
+// ---- building views from the public object types ----
+
+/// An ellipsoid in principal axes, owning its data (built once per object or query).
+struct EllipsoidEigen
 {
-    if ( !intersects(A, bounding_box(E, tau)) )
+    Eigen::VectorXd mu;     ///< Center.
+    Eigen::MatrixXd Q;      ///< Eigenvectors of Sigma.
+    Eigen::VectorXd lambda; ///< Eigenvalues of Sigma (scale included).
+    EllipsoidRef ref() const { return EllipsoidRef{mu, Q, lambda}; }
+};
+
+/// Principal-axes form of E scaled by tau (Sigma <- tau^2 Sigma).
+inline EllipsoidEigen ellipsoid_eigen( const Ellipsoid& E, double tau = 1.0 )
+{
+    SymmetricEigen es = symmetric_eigen(E.Sigma);
+    if ( tau != 1.0 )
     {
-        return false; // cheap certificate of separation
+        es.lambda *= tau * tau;
     }
-    BoxClosestPointOptions opts;
-    opts.stop_below = tau * tau;
-    return closest_point_in_box(E.mu, A, detail::inverse_spd(E.Sigma), opts).distance_squared
-           <= tau * tau;
+    return EllipsoidEigen{E.mu, std::move(es.Q), std::move(es.lambda)};
 }
 
-/// Whether ellipsoid E(tau) and simplex S overlap (closest point to mu in the simplex under the Sigma^{-1} metric, by face enumeration, vs tau^2).
-inline bool intersects( const Ellipsoid& E, const Simplex& S, double tau )
+template <class Fn> inline auto with_ref( const Point& P, double, Fn&& fn )     { return fn(PointRef{P.x}); }
+template <class Fn> inline auto with_ref( const AABB& B, double, Fn&& fn )      { return fn(AABBRef{B.lo, B.hi}); }
+template <class Fn> inline auto with_ref( const Ball& B, double, Fn&& fn )      { return fn(BallRef{B.center, B.radius}); }
+template <class Fn> inline auto with_ref( const Simplex& S, double, Fn&& fn )   { return fn(SimplexRef{S.V, nullptr, nullptr}); }
+template <class Fn> inline auto with_ref( const Segment& S, double, Fn&& fn )   { return fn(SegmentRef{S.a, S.b}); }
+template <class Fn> inline auto with_ref( const Halfspace& H, double, Fn&& fn ) { return fn(HalfspaceRef{H.normal, H.offset}); }
+template <class Fn> inline auto with_ref( const Ellipsoid& E, double tau, Fn&& fn )
 {
-    if ( !intersects(bounding_box(S), bounding_box(E, tau)) )
-    {
-        return false; // cheap certificate of separation
-    }
-    return closest_point_in_simplex(E.mu, S.V, detail::inverse_spd(E.Sigma)).distance_squared
-           <= tau * tau;
+    const EllipsoidEigen ee = ellipsoid_eigen(E, tau);
+    return fn(ee.ref());
 }
+
+template <class T> struct is_shape : std::false_type {};
+template <> struct is_shape<Point>     : std::true_type {};
+template <> struct is_shape<AABB>      : std::true_type {};
+template <> struct is_shape<Ball>      : std::true_type {};
+template <> struct is_shape<Ellipsoid> : std::true_type {};
+template <> struct is_shape<Simplex>   : std::true_type {};
+template <> struct is_shape<Segment>   : std::true_type {};
+template <> struct is_shape<Halfspace> : std::true_type {};
+
+template <class A, class B>
+struct is_shape_pair : std::integral_constant<bool, is_shape<A>::value && is_shape<B>::value
+    && !(std::is_same<A, Segment>::value   && std::is_same<B, Segment>::value)
+    && !(std::is_same<A, Halfspace>::value && std::is_same<B, Halfspace>::value)
+    && !(std::is_same<A, Segment>::value   && std::is_same<B, Halfspace>::value)
+    && !(std::is_same<A, Halfspace>::value && std::is_same<B, Segment>::value)> {};
+
+} // end namespace detail
 
 
 // ------------------------------------------------------------------
-//  Reversed argument orders
+//  The public intersection table
 // ------------------------------------------------------------------
 
-/// Overlap test between box and point (arguments reversed).
-inline bool intersects( const Box&  B, const Eigen::Ref<const Eigen::VectorXd>& p ) { return intersects(p, B); }
-/// Overlap test between ball and point (arguments reversed).
-inline bool intersects( const Ball& B, const Eigen::Ref<const Eigen::VectorXd>& p ) { return intersects(p, B); }
-/// Overlap test between ellipsoid E(tau) and point (arguments reversed).
-inline bool intersects( const Ellipsoid& E, const Eigen::Ref<const Eigen::VectorXd>& p, double tau ) { return intersects(p, E, tau); }
-/// Overlap test between simplex and point (arguments reversed).
-inline bool intersects( const Simplex& S, const Eigen::Ref<const Eigen::VectorXd>& p ) { return intersects(p, S); }
-/// Overlap test between halfspace and point (arguments reversed).
-inline bool intersects( const Halfspace& H, const Eigen::Ref<const Eigen::VectorXd>& p ) { return intersects(p, H); }
-
-/// Overlap test between ball and box (arguments reversed).
-inline bool intersects( const Ball& B, const Box& A )                    { return intersects(A, B); }
-/// Overlap test between ellipsoid E(tau) and box (arguments reversed).
-inline bool intersects( const Ellipsoid& E, const Box& A, double tau )   { return intersects(A, E, tau); }
-/// Overlap test between halfspace and box (arguments reversed).
-inline bool intersects( const Halfspace& H, const Box& A )               { return intersects(A, H); }
-/// Overlap test between box and segment (arguments reversed).
-inline bool intersects( const Box& A, const Segment& S )                 { return intersects(S, A); }
-
-/// Overlap test between ellipsoid E(tau) and ball (arguments reversed).
-inline bool intersects( const Ellipsoid& E, const Ball& B, double tau )  { return intersects(B, E, tau); }
-/// Overlap test between simplex and ball (arguments reversed).
-inline bool intersects( const Simplex& S, const Ball& B )                { return intersects(B, S); }
-/// Overlap test between halfspace and ball (arguments reversed).
-inline bool intersects( const Halfspace& H, const Ball& B )              { return intersects(B, H); }
-/// Overlap test between ball and segment (arguments reversed).
-inline bool intersects( const Ball& B, const Segment& S )                { return intersects(S, B); }
-
-/// Overlap test between simplex and ellipsoid E(tau) (arguments reversed).
-inline bool intersects( const Simplex& S, const Ellipsoid& E, double tau )  { return intersects(E, S, tau); }
-/// Overlap test between halfspace and ellipsoid E(tau) (arguments reversed).
-inline bool intersects( const Halfspace& H, const Ellipsoid& E, double tau ) { return intersects(E, H, tau); }
-/// Overlap test between ellipsoid E(tau) and segment (arguments reversed).
-inline bool intersects( const Ellipsoid& E, const Segment& S, double tau )  { return intersects(S, E, tau); }
-
-/// Overlap test between halfspace and simplex (arguments reversed).
-inline bool intersects( const Halfspace& H, const Simplex& S )           { return intersects(S, H); }
-/// Overlap test between simplex and segment (arguments reversed).
-inline bool intersects( const Simplex& S, const Segment& seg )           { return intersects(seg, S); }
-/// Overlap test between simplex and box (arguments reversed).
-inline bool intersects( const Simplex& S, const Box& A )                 { return intersects(A, S); }
+/// Whether the closed sets A and B share a point.
+///
+/// A and B may be any of Point, AABB, Ball, Ellipsoid, Simplex, Segment,
+/// Halfspace (a pair of query-only types is excluded), in either order. tau
+/// scales every Ellipsoid argument about its center (Sigma <- tau^2 Sigma)
+/// and does not affect other objects. The algorithm for each pair is listed
+/// in the README's intersection table.
+template <class A, class B,
+          std::enable_if_t<detail::is_shape_pair<A, B>::value, int> = 0>
+inline bool intersects( const A& a, const B& b, double tau = 1.0 )
+{
+    return detail::with_ref(a, tau, [&]( const auto& ra )
+    {
+        return detail::with_ref(b, tau, [&]( const auto& rb ) { return detail::kernel(ra, rb); });
+    });
+}
 
 } // end namespace ellipsoid_tree

@@ -12,10 +12,10 @@
 /// It has no dependencies beyond the library itself.
 ///
 ///   Plot2D fig;
-///   fig.add(ellipsoid, tau, Style{...});
-///   draw_tree(fig, ellipsoid_tree, {});         // objects + AABB hierarchy
+///   fig.add(ellipsoid, Style{...});
+///   draw_tree(fig, tree, {});                   // objects + node volumes (boxes, circles or ellipses)
 ///   draw_kdtree(fig, kd);                       // splitting-line partition
-///   draw_batches(fig, ellipsoid_tree, batches); // color by batch
+///   draw_batches(fig, tree, batches);           // color by batch
 ///   fig.save_svg("figure.svg");                 // axes with physical extents
 ///
 /// All draw functions require dim() == 2 and throw std::invalid_argument
@@ -29,6 +29,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -119,8 +120,8 @@ struct RenderedImage
 class Plot2D
 {
 public:
-    /// Add geometric objects (world coordinates, y up)
-    void add( const Ellipsoid& E, double tau, const Style& style )
+    /// Add an ellipsoid {x : (x - mu)^T Sigma^{-1} (x - mu) <= 1} (world coordinates, y up).
+    void add( const Ellipsoid& E, const Style& style )
     {
         require_dim2(static_cast<int>(E.mu.size()), "Ellipsoid");
         Primitive p;
@@ -128,11 +129,11 @@ public:
         p.style = style;
         p.center = E.mu;
         Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> es(E.Sigma);
-        p.radius_a = tau * std::sqrt(std::max(es.eigenvalues()(1), 0.0)); // major
-        p.radius_b = tau * std::sqrt(std::max(es.eigenvalues()(0), 0.0)); // minor
+        p.radius_a = std::sqrt(std::max(es.eigenvalues()(1), 0.0)); // major
+        p.radius_b = std::sqrt(std::max(es.eigenvalues()(0), 0.0)); // minor
         Eigen::Vector2d v = es.eigenvectors().col(1);
         p.angle = std::atan2(v(1), v(0));
-        include_bounds(bounding_box(E, tau));
+        include_bounds(bounding_box(E));
         prims_.push_back(std::move(p));
     }
 
@@ -151,10 +152,17 @@ public:
         prims_.push_back(std::move(p));
     }
 
-    /// Add an axis-aligned box to the scene.
-    void add( const Box& B, const Style& style )
+    /// Add a point as a small marker (filled with the style's stroke color).
+    void add( const Point& P, const Style& style, double radius_px = 2.5 )
     {
-        require_dim2(static_cast<int>(B.lo.size()), "Box");
+        require_dim2(static_cast<int>(P.x.size()), "Point");
+        add_marker(P.x, radius_px, Style{colors::transparent(), 0.0, style.stroke});
+    }
+
+    /// Add an axis-aligned box to the scene.
+    void add( const AABB& B, const Style& style )
+    {
+        require_dim2(static_cast<int>(B.lo.size()), "AABB");
         Primitive p;
         p.kind  = Primitive::Kind::rect;
         p.style = style;
@@ -310,7 +318,7 @@ public:
     void axes( bool on ) { axes_on_ = on; }
 
     /// Override the automatic (data + 5% pad) plot bounds
-    void set_bounds( const Box& bounds )
+    void set_bounds( const AABB& bounds )
     {
         user_bounds_    = bounds;
         has_user_bounds_ = true;
@@ -449,7 +457,7 @@ private:
         }
     }
 
-    void include_bounds( const Box& B )
+    void include_bounds( const AABB& B )
     {
         include_point(B.lo);
         include_point(B.hi);
@@ -1112,7 +1120,7 @@ private:
     std::vector<Primitive> prims_;
     Eigen::Vector2d        data_lo_, data_hi_;
     bool                   has_data_bounds_ = false;
-    Box                    user_bounds_;
+    AABB                   user_bounds_;
     bool                   has_user_bounds_ = false;
     bool                   axes_on_         = true;
 };
@@ -1125,15 +1133,17 @@ private:
 /// Options controlling what draw_tree renders and how.
 struct DrawTreeOptions
 {
-    bool objects    = true; ///< Draw the stored objects.
-    bool leaf_boxes = false; ///< bounding box of each element
-    bool node_boxes = true;  ///< composite boxes of the AABB hierarchy
-    int  max_depth  = -1;    ///< draw node boxes down to this depth only (-1: all)
-    bool color_node_boxes_by_depth = true; ///< Color node boxes by their depth in the hierarchy.
+    bool objects      = true;  ///< Draw the stored objects.
+    bool leaf_volumes = false; ///< Draw each leaf node's bounding volume.
+    bool node_volumes = true;  ///< Draw internal node volumes (boxes, circles or ellipses, by node family).
+    bool node_boxes   = false; ///< Also draw internal nodes' AABBs (Ball and Ellipsoid families).
+    int  max_depth    = -1;    ///< Draw internal nodes down to this depth only (-1: all).
+    bool color_nodes_by_depth = true; ///< Color internal node volumes by their depth in the hierarchy.
 
-    Style object_style   = Style{colors::blue(), 1.3, with_alpha(colors::blue(), 0.15)}; ///< Style for the stored objects.
-    Style leaf_box_style = Style{colors::gray(), 0.8, colors::transparent()}; ///< Style for the per-element leaf boxes.
-    Style node_box_style = Style{colors::black(), 1.0, colors::transparent()}; ///< Style for the hierarchy node boxes.
+    Style object_style      = Style{colors::blue(), 1.3, with_alpha(colors::blue(), 0.15)}; ///< Style for the stored objects.
+    Style leaf_volume_style = Style{colors::gray(), 0.8, colors::transparent()};  ///< Style for leaf node volumes.
+    Style node_volume_style = Style{colors::black(), 1.0, colors::transparent()}; ///< Style for internal node volumes.
+    Style node_box_style    = Style{colors::gray(), 0.6, colors::transparent()};  ///< Style for internal node AABBs.
 };
 
 namespace detail {
@@ -1148,96 +1158,67 @@ inline int heap_depth( int node )
     return depth;
 }
 
-template <class AddObject>
-inline void draw_tree_impl( Plot2D& fig, const AABBTree& tree, int num_objects,
-                            const DrawTreeOptions& opts, AddObject&& add_object )
+inline void add_volume( Plot2D& fig, const AABBRef& B, const Style& st )      { fig.add(AABB{B.lo, B.hi}, st); }
+inline void add_volume( Plot2D& fig, const BallRef& B, const Style& st )      { fig.add(Ball{B.c, B.r}, st); }
+inline void add_volume( Plot2D& fig, const EllipsoidRef& E, const Style& st ) { fig.add(Ellipsoid{E.mu, ellipsoid_sigma(E)}, st); }
+
+} // end namespace detail
+
+/// Draw a tree's objects and its node hierarchy (boxes, circles or ellipses by node family).
+template <class Leaf, class Volume>
+void draw_tree( Plot2D& fig, const ObjectTree<Leaf, Volume>& T, DrawTreeOptions opts = DrawTreeOptions() )
 {
+    const BVH<Volume>& tree = T.bvh();
     if ( !tree.empty() && tree.dim() != 2 )
     {
         throw std::invalid_argument("ellipsoid_tree::draw_tree: tree must be 2D");
     }
     for ( int b = 0; b < tree.num_nodes(); ++b )
     {
-        const bool leaf = tree.is_leaf(b);
-        if ( leaf ? opts.leaf_boxes : opts.node_boxes )
+        const bool leaf  = tree.is_leaf(b);
+        const int  depth = detail::heap_depth(b);
+        if ( !leaf && opts.max_depth >= 0 && depth > opts.max_depth )
         {
-            const int depth = heap_depth(b);
-            if ( !leaf && opts.max_depth >= 0 && depth > opts.max_depth )
-            {
-                continue;
-            }
-            Style st = leaf ? opts.leaf_box_style : opts.node_box_style;
-            if ( !leaf && opts.color_node_boxes_by_depth )
+            continue;
+        }
+        if ( leaf ? opts.leaf_volumes : opts.node_volumes )
+        {
+            Style st = leaf ? opts.leaf_volume_style : opts.node_volume_style;
+            if ( !leaf && opts.color_nodes_by_depth )
             {
                 st.stroke = with_alpha(palette_color(depth), st.stroke.a);
             }
-            fig.add(Box{tree.node_lo(b), tree.node_hi(b)}, st);
+            tree.with_node_volume(b, [&]( const auto& v ) { detail::add_volume(fig, v, st); });
+        }
+        if ( !leaf && opts.node_boxes && !std::is_same<Volume, AABB>::value )
+        {
+            fig.add(AABB{tree.node_lo(b), tree.node_hi(b)}, opts.node_box_style);
         }
     }
     if ( opts.objects )
     {
-        for ( int ii = 0; ii < num_objects; ++ii )
+        for ( int ii = 0; ii < T.size(); ++ii )
         {
-            add_object(ii);
+            fig.add(T.object(ii), opts.object_style);
         }
     }
 }
 
-} // end namespace detail
-
-/// Draw an EllipsoidTree's objects and its AABB node hierarchy.
-inline void draw_tree( Plot2D& fig, const EllipsoidTree& T, DrawTreeOptions opts = DrawTreeOptions() )
+/// Draw only the listed objects (e.g. the results of a collision query).
+template <class Leaf, class Volume>
+void draw_elements( Plot2D& fig, const ObjectTree<Leaf, Volume>& T, const std::vector<int>& inds, const Style& style )
 {
-    detail::draw_tree_impl(fig, T.tree(), T.size(), opts,
-        [&]( int ii ) { fig.add(T.object(ii), T.tau(), opts.object_style); });
+    for ( int ii : inds )
+    {
+        fig.add(T.object(ii), style);
+    }
 }
 
-/// Draw a BoxTree's objects and its AABB node hierarchy.
-inline void draw_tree( Plot2D& fig, const BoxTree& T, DrawTreeOptions opts = DrawTreeOptions() )
-{
-    detail::draw_tree_impl(fig, T.tree(), T.size(), opts,
-        [&]( int ii ) { fig.add(T.object(ii), opts.object_style); });
-}
-
-/// Draw a BallTree's objects and its AABB node hierarchy.
-inline void draw_tree( Plot2D& fig, const BallTree& T, DrawTreeOptions opts = DrawTreeOptions() )
-{
-    detail::draw_tree_impl(fig, T.tree(), T.size(), opts,
-        [&]( int ii ) { fig.add(T.object(ii), opts.object_style); });
-}
-
-/// Draw a SimplexTree's objects and its AABB node hierarchy.
-inline void draw_tree( Plot2D& fig, const SimplexTree& T, DrawTreeOptions opts = DrawTreeOptions() )
-{
-    detail::draw_tree_impl(fig, T.tree(), T.size(), opts,
-        [&]( int ii ) { fig.add(T.object(ii), opts.object_style); });
-}
-
-/// Draw only the listed elements (e.g. the results of a collision query).
-inline void draw_elements( Plot2D& fig, const EllipsoidTree& T, const std::vector<int>& inds, const Style& style )
-{
-    for ( int ii : inds ) { fig.add(T.object(ii), T.tau(), style); }
-}
-/// Draw the listed box elements in the given style.
-inline void draw_elements( Plot2D& fig, const BoxTree& T, const std::vector<int>& inds, const Style& style )
-{
-    for ( int ii : inds ) { fig.add(T.object(ii), style); }
-}
-/// Draw the listed ball elements in the given style.
-inline void draw_elements( Plot2D& fig, const BallTree& T, const std::vector<int>& inds, const Style& style )
-{
-    for ( int ii : inds ) { fig.add(T.object(ii), style); }
-}
-/// Draw the listed simplex elements in the given style.
-inline void draw_elements( Plot2D& fig, const SimplexTree& T, const std::vector<int>& inds, const Style& style )
-{
-    for ( int ii : inds ) { fig.add(T.object(ii), style); }
-}
-
-/// Ellipsoids colored by batch (from pick_ellipsoid_batches).
-inline void draw_batches( Plot2D& fig, const EllipsoidTree& T,
-                          const std::vector<std::vector<int>>& batches,
-                          double fill_alpha = 0.3, double stroke_width = 1.3 )
+/// Objects colored by batch (from pick_batches).
+template <class Leaf, class Volume>
+void draw_batches( Plot2D& fig, const ObjectTree<Leaf, Volume>& T,
+                   const std::vector<std::vector<int>>& batches,
+                   double fill_alpha = 0.3, double stroke_width = 1.3 )
 {
     for ( size_t bb = 0; bb < batches.size(); ++bb )
     {
@@ -1245,7 +1226,7 @@ inline void draw_batches( Plot2D& fig, const EllipsoidTree& T,
         const Style st{c, stroke_width, with_alpha(c, fill_alpha)};
         for ( int ii : batches[bb] )
         {
-            fig.add(T.object(ii), T.tau(), st);
+            fig.add(T.object(ii), st);
         }
     }
 }

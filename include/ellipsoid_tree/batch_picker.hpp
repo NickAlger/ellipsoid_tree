@@ -3,17 +3,19 @@
 // Part of ellipsoid_tree — https://github.com/NickAlger/ellipsoid_tree
 
 /// @file
-/// @brief Greedy partition of a family of ellipsoids into batches of mutually non-overlapping members.
+/// @brief Greedy partition of the objects of any tree into batches of mutually non-intersecting members.
 ///
 /// Motivating application: point-spread-function probing, where impulse
-/// responses with non-overlapping supports can be probed simultaneously, so
-/// fewer batches means fewer operator applications.
+/// responses with non-overlapping supports (ellipsoids) can be probed
+/// simultaneously, so fewer batches means fewer operator applications.
 ///
-/// The pairwise overlap graph is computed once by dual-tree self-collision;
-/// batches are then greedy independent sets. Candidates are considered in
-/// farthest-point order of their anchor points — ellipsoids whose anchors are
-/// far from everything already picked come first — which spreads each batch
-/// evenly through the domain.
+/// Shapes decide feasibility: the pairwise overlap graph is computed once by
+/// dual-tree self-collision (exact narrow-phase tests), and batches are
+/// greedy independent sets of it. Anchors decide order: candidates are
+/// considered in farthest-point order of their anchor points — objects whose
+/// anchors are far from everything already picked come first — which spreads
+/// each batch evenly through the domain. Anchors never change which
+/// batchings are valid.
 
 #include <algorithm>
 #include <numeric>
@@ -27,22 +29,23 @@
 
 namespace ellipsoid_tree {
 
-/// Partition the ellipsoids of `tree` (at the tree's tau) into batches of
-/// mutually non-intersecting ellipsoids. anchor_points (one column per
-/// ellipsoid) drive the farthest-point ordering. Every ellipsoid lands in
-/// exactly one batch; if max_batches > 0, stop after that many batches (later
-/// ellipsoids then remain unassigned).
-inline std::vector<std::vector<int>>
-pick_ellipsoid_batches( const EllipsoidTree&                     tree,
-                        const Eigen::Ref<const Eigen::MatrixXd>& anchor_points,
-                        int                                      max_batches = -1,
-                        int                                      num_threads = 0 )
+/// Partition the objects of `tree` into batches of mutually non-intersecting
+/// objects. anchor_points (one column per object) drive the farthest-point
+/// ordering. Every object lands in exactly one batch; if max_batches > 0, stop
+/// after that many batches (later objects then remain unassigned). Batches
+/// hold object indices in the order the objects were given to the tree build.
+template <class Leaf, class Volume>
+std::vector<std::vector<int>>
+pick_batches( const ObjectTree<Leaf, Volume>&          tree,
+              const Eigen::Ref<const Eigen::MatrixXd>& anchor_points,
+              int                                      max_batches = -1,
+              int                                      num_threads = 0 )
 {
     const int n = tree.size();
     if ( static_cast<int>(anchor_points.cols()) != n )
     {
         throw std::invalid_argument(
-            "ellipsoid_tree::pick_ellipsoid_batches: need one anchor point per ellipsoid");
+            "ellipsoid_tree::pick_batches: need one anchor point per object");
     }
 
     // Pairwise overlap graph, each edge computed once.
@@ -115,18 +118,19 @@ pick_ellipsoid_batches( const EllipsoidTree&                     tree,
     return batches;
 }
 
-/// Convenience: use the ellipsoid centers as anchors.
-inline std::vector<std::vector<int>>
-pick_ellipsoid_batches( const EllipsoidTree& tree, int max_batches = -1, int num_threads = 0 )
+/// Convenience: use the objects' centers, center(object(i)), as anchors.
+template <class Leaf, class Volume>
+std::vector<std::vector<int>>
+pick_batches( const ObjectTree<Leaf, Volume>& tree, int max_batches = -1, int num_threads = 0 )
 {
     const int n = tree.size();
     const int d = tree.dim();
     Eigen::MatrixXd anchors(d, n);
     for ( int ii = 0; ii < n; ++ii )
     {
-        anchors.col(ii) = tree.object(ii).mu;
+        anchors.col(ii) = center(tree.object(ii));
     }
-    return pick_ellipsoid_batches(tree, anchors, max_batches, num_threads);
+    return pick_batches(tree, anchors, max_batches, num_threads);
 }
 
 } // end namespace ellipsoid_tree

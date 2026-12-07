@@ -13,17 +13,17 @@ TEST_CASE("bounding_box of point, ball, segment, simplex")
     std::mt19937 gen(101);
     Eigen::VectorXd p = th::randn_vector(3, gen);
 
-    Box bp = bounding_box(Eigen::Ref<const Eigen::VectorXd>(p));
+    AABB bp = bounding_box(Eigen::Ref<const Eigen::VectorXd>(p));
     CHECK(bp.lo == p);
     CHECK(bp.hi == p);
 
     Ball ball{p, 2.5};
-    Box bb = bounding_box(ball);
+    AABB bb = bounding_box(ball);
     CHECK((bb.lo - (p.array() - 2.5).matrix()).norm() == doctest::Approx(0.0));
     CHECK((bb.hi - (p.array() + 2.5).matrix()).norm() == doctest::Approx(0.0));
 
     Segment seg{th::randn_vector(3, gen), th::randn_vector(3, gen)};
-    Box bs = bounding_box(seg);
+    AABB bs = bounding_box(seg);
     for ( int kk = 0; kk < 3; ++kk )
     {
         CHECK(bs.lo(kk) == std::min(seg.a(kk), seg.b(kk)));
@@ -31,7 +31,7 @@ TEST_CASE("bounding_box of point, ball, segment, simplex")
     }
 
     Simplex S{th::randn_matrix(3, 4, gen)};
-    Box bx = bounding_box(S);
+    AABB bx = bounding_box(S);
     for ( int kk = 0; kk < 3; ++kk )
     {
         CHECK(bx.lo(kk) == S.V.row(kk).minCoeff());
@@ -47,7 +47,7 @@ TEST_CASE("ellipsoid bounding box contains boundary samples and is tight")
         const int d = 2 + (rep % 3);
         Ellipsoid E{th::randn_vector(d, gen), th::random_spd(d, gen, 0.2, 5.0)};
         const double tau = 0.5 + 0.1 * rep;
-        Box B = bounding_box(E, tau);
+        AABB B = bounding_box(E, tau);
 
         Eigen::MatrixXd L = th::matrix_sqrt_spd(E.Sigma);
 

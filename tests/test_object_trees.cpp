@@ -1,284 +1,218 @@
 // SPDX-License-Identifier: MIT
 #include "doctest/doctest.h"
-#include "ellipsoid_tree/object_tree.hpp"
-#include "test_helpers.hpp"
+#include "tree_test_support.hpp"
 
-#include <algorithm>
+#include <cmath>
 #include <random>
-#include <set>
 
-using namespace ellipsoid_tree;
-namespace th = test_helpers;
+using namespace tree_test_support;
 
-namespace {
+// The node families under test.
+#define ELLIPSOID_TREE_TEST_FAMILIES AABB
 
-std::vector<int> sorted( std::vector<int> v )
-{
-    std::sort(v.begin(), v.end());
-    return v;
-}
-
-std::vector<Box> random_box_objects( int d, int n, std::mt19937& gen )
-{
-    std::vector<Box> out(n);
-    for ( int ii = 0; ii < n; ++ii )
-    {
-        Eigen::VectorXd c = th::randn_vector(d, gen, 1.5);
-        Eigen::VectorXd w = th::randn_vector(d, gen, 0.2).cwiseAbs()
-                            + Eigen::VectorXd::Constant(d, 0.05);
-        out[ii] = Box{c - w, c + w};
-    }
-    return out;
-}
-
-std::vector<Ball> random_ball_objects( int d, int n, std::mt19937& gen )
-{
-    std::uniform_real_distribution<double> ur(0.05, 0.5);
-    std::vector<Ball> out(n);
-    for ( int ii = 0; ii < n; ++ii )
-    {
-        out[ii] = Ball{th::randn_vector(d, gen, 1.5), ur(gen)};
-    }
-    return out;
-}
-
-std::vector<Ellipsoid> random_ellipsoid_objects( int d, int n, std::mt19937& gen )
-{
-    std::vector<Ellipsoid> out(n);
-    for ( int ii = 0; ii < n; ++ii )
-    {
-        out[ii] = Ellipsoid{th::randn_vector(d, gen, 1.5), 0.05 * th::random_spd(d, gen, 0.2, 3.0)};
-    }
-    return out;
-}
-
-std::vector<Simplex> random_simplex_objects( int d, int n, std::mt19937& gen )
-{
-    std::vector<Simplex> out(n);
-    for ( int ii = 0; ii < n; ++ii )
-    {
-        Eigen::VectorXd c = th::randn_vector(d, gen, 1.5);
-        out[ii] = Simplex{(0.4 * th::randn_matrix(d, d + 1, gen)).colwise() + c};
-    }
-    return out;
-}
-
-// Compare tree.collisions(query...) against a brute-force scan with the
-// (already validated) free intersection predicates.
-template <class Tree, class BruteNarrow, class... QueryAndTau>
-void check_query( const Tree& tree, BruteNarrow&& brute_narrow, const QueryAndTau&... query_args )
-{
-    std::vector<int> brute;
-    for ( int ii = 0; ii < tree.size(); ++ii )
-    {
-        if ( brute_narrow(ii) )
-        {
-            brute.push_back(ii);
-        }
-    }
-    CHECK(sorted(tree.collisions(query_args...)) == brute);
-}
-
-} // end anonymous namespace
-
-TEST_CASE("BoxTree queries match brute force")
+TEST_CASE_TEMPLATE("tree queries equal brute force for every leaf and query type", Family, ELLIPSOID_TREE_TEST_FAMILIES)
 {
     std::mt19937 gen(3001);
-    for ( int rep = 0; rep < 4; ++rep )
+    for ( int d : {2, 3} )
     {
-        const int d = 2 + (rep % 2);
-        BoxTree T(random_box_objects(d, 120, gen));
-
-        for ( int qq = 0; qq < 15; ++qq )
+        for_each_leaf_type([&]( auto leaf_tag )
         {
-            Eigen::VectorXd p = th::randn_vector(d, gen, 1.5);
-            check_query(T, [&]( int ii ) { return intersects(p, T.object(ii)); }, p);
-
-            Box qb = random_box_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qb); }, qb);
-
-            Ball qball = random_ball_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qball); }, qball);
-
-            Ellipsoid qe{th::randn_vector(d, gen, 1.5), 0.2 * th::random_spd(d, gen, 0.2, 3.0)};
-            const double tau = 0.8 + 0.1 * qq;
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qe, tau); }, qe, tau);
-
-            Segment qs{th::randn_vector(d, gen, 2.0), th::randn_vector(d, gen, 2.0)};
-            check_query(T, [&]( int ii ) { return intersects(qs, T.object(ii)); }, qs);
-
-            Halfspace qh{th::randn_vector(d, gen), 0.3 * qq - 2.0};
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qh); }, qh);
-        }
+            using Leaf = decltype(leaf_tag);
+            const std::vector<Leaf> objs = random_objects<Leaf>(d, 120, gen);
+            for ( const BuildOptions& opts : option_variants() )
+            {
+                const ObjectTree<Leaf, Family> T(objs, opts);
+                REQUIRE(T.size() == 120);
+                REQUIRE(T.dim() == d);
+                for_each_query_type([&]( auto query_tag )
+                {
+                    using Query = decltype(query_tag);
+                    for ( int qq = 0; qq < 5; ++qq )
+                    {
+                        check_query(T, random_object<Query>(d, gen, 2.0));
+                    }
+                });
+                // A query at an object's center always hits that object
+                check_query(T, Point{center(T.object(7))});
+                check_self_pairs(T);
+            }
+        });
     }
 }
 
-TEST_CASE("BallTree queries match brute force")
+TEST_CASE_TEMPLATE("tree queries without padding agree on generic data", Family, ELLIPSOID_TREE_TEST_FAMILIES)
 {
     std::mt19937 gen(3002);
-    for ( int rep = 0; rep < 4; ++rep )
+    BuildOptions opts;
+    opts.relative_padding = 0.0;
+    for_each_leaf_type([&]( auto leaf_tag )
     {
-        const int d = 2 + (rep % 2);
-        BallTree T(random_ball_objects(d, 120, gen));
-
-        for ( int qq = 0; qq < 15; ++qq )
+        using Leaf = decltype(leaf_tag);
+        const ObjectTree<Leaf, Family> T(random_objects<Leaf>(3, 100, gen), opts);
+        for_each_query_type([&]( auto query_tag )
         {
-            Eigen::VectorXd p = th::randn_vector(d, gen, 1.5);
-            check_query(T, [&]( int ii ) { return intersects(p, T.object(ii)); }, p);
+            using Query = decltype(query_tag);
+            for ( int qq = 0; qq < 4; ++qq )
+            {
+                check_query(T, random_object<Query>(3, gen, 2.0));
+            }
+        });
+    });
+}
 
-            Box qb = random_box_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(qb, T.object(ii)); }, qb);
+TEST_CASE_TEMPLATE("exactly tangent configurations are found", Family, ELLIPSOID_TREE_TEST_FAMILIES)
+{
+    // Boxes on an integer lattice; queries touching them exactly.
+    std::vector<AABB> boxes;
+    for ( int ii = 0; ii < 6; ++ii )
+    {
+        for ( int jj = 0; jj < 6; ++jj )
+        {
+            const Eigen::Vector2d lo(3.0 * ii, 3.0 * jj);
+            boxes.push_back(AABB{lo, lo + Eigen::Vector2d(1.0, 1.0)});
+        }
+    }
+    for ( double unit : {1.0, std::ldexp(1.0, -20), std::ldexp(1.0, 20)} ) // three unit systems (exact scalings)
+    {
+        std::vector<AABB> scaled_boxes = boxes;
+        for ( AABB& B : scaled_boxes )
+        {
+            B.lo *= unit;
+            B.hi *= unit;
+        }
+        const ObjectTree<AABB, Family> T(scaled_boxes);
 
-            Ball qball = random_ball_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qball); }, qball);
-
-            Ellipsoid qe{th::randn_vector(d, gen, 1.5), 0.2 * th::random_spd(d, gen, 0.2, 3.0)};
-            const double tau = 0.8 + 0.1 * qq;
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qe, tau); }, qe, tau);
-
-            Simplex qsx = random_simplex_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qsx); }, qsx);
-
-            Segment qs{th::randn_vector(d, gen, 2.0), th::randn_vector(d, gen, 2.0)};
-            check_query(T, [&]( int ii ) { return intersects(qs, T.object(ii)); }, qs);
-
-            Halfspace qh{th::randn_vector(d, gen), 0.3 * qq - 2.0};
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qh); }, qh);
+        // Box touching box 0 (lattice (0,0)) along its right face
+        const AABB touching{unit * Eigen::Vector2d(1.0, 0.25), unit * Eigen::Vector2d(2.0, 0.75)};
+        // Ball touching the top face of box 0
+        const Ball ball{unit * Eigen::Vector2d(0.5, 1.5), 0.5 * unit};
+        // Point on a corner of box 0
+        const Point corner{unit * Eigen::Vector2d(1.0, 1.0)};
+        // Axis-aligned ellipsoid with semi-axes (2, 1) centered at (3, 0.5): its
+        // leftmost point (1, 0.5) touches box 0's right face
+        Eigen::Matrix2d S = Eigen::Vector2d(4.0, 1.0).asDiagonal();
+        const Ellipsoid ell{unit * Eigen::Vector2d(3.0, 0.5), unit * unit * S};
+        for ( const auto& check : {0, 1, 2, 3} )
+        {
+            switch ( check )
+            {
+                case 0: CHECK(intersects(touching, T.object(0))); check_query(T, touching); break;
+                case 1: CHECK(intersects(ball, T.object(0)));     check_query(T, ball);     break;
+                case 2: CHECK(intersects(corner, T.object(0)));   check_query(T, corner);   break;
+                case 3: CHECK(intersects(ell, T.object(0)));      check_query(T, ell);      break;
+            }
         }
     }
 }
 
-TEST_CASE("EllipsoidTree queries match brute force")
+TEST_CASE("point shorthand, CTAD, matrix construction and batches")
 {
     std::mt19937 gen(3003);
-    for ( int rep = 0; rep < 4; ++rep )
+    const int d = 3;
+    Eigen::MatrixXd X = 1.5 * th::randn_matrix(d, 200, gen);
+
+    AABBTree P(X); // deduces AABBTree<Point>
+    CHECK(P.size() == 200);
+    CHECK(P.points() == X);
+    CHECK((P.object(5).x - X.col(5)).norm() == 0.0);
+
+    const std::vector<Ball> balls = random_objects<Ball>(d, 150, gen);
+    AABBTree T(balls); // deduces AABBTree<Ball>
+    static_assert(std::is_same<decltype(T), AABBTree<Ball>>::value, "CTAD");
+
+    std::vector<Ellipsoid> queries = random_objects<Ellipsoid>(d, 40, gen, 3.0);
+    std::vector<std::vector<int>> per_query(queries.size());
+    for ( std::size_t qq = 0; qq < queries.size(); ++qq )
     {
-        const int d = 2 + (rep % 2);
-        const double tau_build = 1.2;
-        EllipsoidTree T(random_ellipsoid_objects(d, 120, gen), tau_build);
+        per_query[qq] = T.collisions(queries[qq]);
+    }
+    for ( int nt : {1, 2, 0} )
+    {
+        CHECK(T.collisions_batch(queries, nt) == per_query);
+    }
 
-        for ( int qq = 0; qq < 12; ++qq )
-        {
-            const double tau = (qq % 3 == 0) ? tau_build : 0.7; // build tau and a smaller one
-
-            Eigen::VectorXd p = th::randn_vector(d, gen, 1.5);
-            check_query(T, [&]( int ii ) { return intersects(p, T.object(ii), tau); }, p, tau);
-
-            Box qb = random_box_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(qb, T.object(ii), tau); }, qb, tau);
-
-            Ball qball = random_ball_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(qball, T.object(ii), tau); }, qball, tau);
-
-            Ellipsoid qe{th::randn_vector(d, gen, 1.5), 0.2 * th::random_spd(d, gen, 0.2, 3.0)};
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qe, tau); }, qe, tau);
-
-            Simplex qsx = random_simplex_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qsx, tau); }, qsx, tau);
-
-            Segment qs{th::randn_vector(d, gen, 2.0), th::randn_vector(d, gen, 2.0)};
-            check_query(T, [&]( int ii ) { return intersects(qs, T.object(ii), tau); }, qs, tau);
-
-            Halfspace qh{th::randn_vector(d, gen), 0.3 * qq - 2.0};
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qh, tau); }, qh, tau);
-        }
-
-        // Default-tau overloads use the build tau
-        Eigen::VectorXd p0 = th::randn_vector(d, gen);
-        CHECK(T.collisions(p0) == T.collisions(p0, tau_build));
+    for ( int ii = 0; ii < 20; ++ii )
+    {
+        const Eigen::VectorXd p = th::randn_vector(d, gen, 1.5);
+        CHECK(T.collisions(p) == T.collisions(Point{p}));
+        CHECK(T.first_collision(p) == T.first_collision(Point{p}));
+    }
+    std::vector<std::vector<int>> pb = T.point_collisions_batch(X.leftCols(30), 2);
+    for ( int ii = 0; ii < 30; ++ii )
+    {
+        CHECK(pb[ii] == T.collisions(Point{X.col(ii)}));
     }
 }
 
-TEST_CASE("EllipsoidTree tau discipline: larger tau throws until rebuild")
+TEST_CASE("build-time tau scales ellipsoid and ball leaves; other leaf types reject it")
 {
     std::mt19937 gen(3004);
-    const int d = 2;
-    std::vector<Ellipsoid> objs = random_ellipsoid_objects(d, 60, gen);
-    EllipsoidTree T(objs, 1.0);
-
-    Eigen::VectorXd p = th::randn_vector(d, gen);
-    CHECK_NOTHROW(T.collisions(p, 0.5));
-    CHECK_THROWS_AS(T.collisions(p, 1.5), std::invalid_argument);
-    CHECK_THROWS_AS(T.collisions(p, -1.0), std::invalid_argument);
-
-    T.rebuild(1.5);
-    CHECK(T.tau() == 1.5);
-    std::vector<int> brute;
-    for ( int ii = 0; ii < T.size(); ++ii )
+    const std::vector<Ellipsoid> ells = random_objects<Ellipsoid>(2, 50, gen);
+    BuildOptions opts;
+    opts.tau = 1.7;
+    AABBTree<Ellipsoid> T(ells, opts);
+    for ( int ii = 0; ii < 50; ++ii )
     {
-        if ( intersects(p, T.object(ii), 1.5) )
-        {
-            brute.push_back(ii);
-        }
+        CHECK((T.object(ii).Sigma - 1.7 * 1.7 * ells[ii].Sigma).norm() < 1e-14);
     }
-    CHECK(sorted(T.collisions(p, 1.5)) == brute);
+    const Ellipsoid q = random_object<Ellipsoid>(2, gen, 2.0);
+    for ( int ii = 0; ii < 50; ++ii )
+    {
+        // object(i) is the scaled set; intersects(q, E, tau) scales both, so compare against scaled(E)
+        CHECK(intersects(q, T.object(ii)) == intersects(q, scaled(ells[ii], 1.7)));
+    }
+
+    const std::vector<Ball> balls = random_objects<Ball>(2, 50, gen);
+    AABBTree<Ball> TB(balls, opts);
+    for ( int ii = 0; ii < 50; ++ii )
+    {
+        CHECK(TB.object(ii).radius == doctest::Approx(1.7 * balls[ii].radius));
+    }
+
+    CHECK_THROWS_AS(AABBTree<AABB>(random_objects<AABB>(2, 5, gen), opts), std::invalid_argument);
+    CHECK_THROWS_AS(AABBTree<Simplex>(random_objects<Simplex>(2, 5, gen), opts), std::invalid_argument);
+    CHECK_THROWS_AS(AABBTree<Point>(random_objects<Point>(2, 5, gen), opts), std::invalid_argument);
+    opts.tau = -1.0;
+    CHECK_THROWS_AS(AABBTree<Ellipsoid>(ells, opts), std::invalid_argument);
 }
 
-TEST_CASE("exact ellipsoid pruning does not change results")
+TEST_CASE_TEMPLATE("rescale matches a fresh build at the new scale", Family, ELLIPSOID_TREE_TEST_FAMILIES)
 {
     std::mt19937 gen(3005);
-    for ( int rep = 0; rep < 3; ++rep )
+    const std::vector<Ellipsoid> ells = random_objects<Ellipsoid>(3, 120, gen);
+    const std::vector<Ball> balls = random_objects<Ball>(3, 120, gen);
+    for ( bool precompute : {true, false} )
     {
-        const int d = 2 + (rep % 2);
-        SimplexTree TS(random_simplex_objects(d, 100, gen));
-        BallTree TB(random_ball_objects(d, 100, gen));
-
-        for ( int qq = 0; qq < 20; ++qq )
+        BuildOptions opts;
+        opts.precompute = precompute;
+        ObjectTree<Ellipsoid, Family> T(ells, opts);
+        ObjectTree<Ball, Family> TB(balls, opts);
+        for ( double factor : {1.5, 0.6} )
         {
-            // Elongated tilted ellipsoids: the case where tier 2 prunes hardest
-            Eigen::MatrixXd Q = th::random_rotation(d, gen);
-            Eigen::VectorXd eigs = Eigen::VectorXd::Constant(d, 0.001);
-            eigs(0) = 2.0;
-            Ellipsoid qe{th::randn_vector(d, gen, 1.5),
-                         Eigen::MatrixXd(Q * eigs.asDiagonal() * Q.transpose())};
-
-            SimplexTree& ts = TS;
-            ts.exact_ellipsoid_pruning = true;
-            std::vector<int> with_exact = sorted(ts.collisions(qe, 1.0));
-            ts.exact_ellipsoid_pruning = false;
-            CHECK(sorted(ts.collisions(qe, 1.0)) == with_exact);
-            ts.exact_ellipsoid_pruning = true;
-
-            BallTree& tb = TB;
-            tb.exact_ellipsoid_pruning = true;
-            std::vector<int> with_exact_b = sorted(tb.collisions(qe, 1.0));
-            tb.exact_ellipsoid_pruning = false;
-            CHECK(sorted(tb.collisions(qe, 1.0)) == with_exact_b);
-            tb.exact_ellipsoid_pruning = true;
+            T.rescale(factor);
+            TB.rescale(factor);
+        }
+        opts.tau = 1.5 * 0.6;
+        const ObjectTree<Ellipsoid, Family> F(ells, opts);
+        const ObjectTree<Ball, Family> FB(balls, opts);
+        for ( int ii = 0; ii < 120; ++ii )
+        {
+            CHECK((T.object(ii).Sigma - F.object(ii).Sigma).norm() < 1e-12);
+        }
+        CHECK(T.bvh().permutation() == F.bvh().permutation());
+        CHECK(as_set(T.self_collision_pairs()) == as_set(F.self_collision_pairs()));
+        CHECK(as_set(TB.self_collision_pairs()) == as_set(FB.self_collision_pairs()));
+        for ( int qq = 0; qq < 10; ++qq )
+        {
+            const Ellipsoid q = random_object<Ellipsoid>(3, gen, 2.0);
+            CHECK(sorted(T.collisions(q)) == sorted(F.collisions(q)));
+            check_query(T, q);
+            check_query(TB, q);
         }
     }
 }
 
-TEST_CASE("SimplexTree queries match brute force")
-{
-    std::mt19937 gen(3006);
-    for ( int rep = 0; rep < 4; ++rep )
-    {
-        const int d = 2 + (rep % 2);
-        SimplexTree T(random_simplex_objects(d, 120, gen));
-
-        for ( int qq = 0; qq < 15; ++qq )
-        {
-            Eigen::VectorXd p = th::randn_vector(d, gen, 1.5);
-            check_query(T, [&]( int ii ) { return intersects(p, T.object(ii)); }, p);
-
-            Ball qball = random_ball_objects(d, 1, gen)[0];
-            check_query(T, [&]( int ii ) { return intersects(qball, T.object(ii)); }, qball);
-
-            Ellipsoid qe{th::randn_vector(d, gen, 1.5), 0.2 * th::random_spd(d, gen, 0.2, 3.0)};
-            const double tau = 0.8 + 0.1 * qq;
-            check_query(T, [&]( int ii ) { return intersects(qe, T.object(ii), tau); }, qe, tau);
-
-            Segment qs{th::randn_vector(d, gen, 2.0), th::randn_vector(d, gen, 2.0)};
-            check_query(T, [&]( int ii ) { return intersects(qs, T.object(ii)); }, qs);
-
-            Halfspace qh{th::randn_vector(d, gen), 0.3 * qq - 2.0};
-            check_query(T, [&]( int ii ) { return intersects(T.object(ii), qh); }, qh);
-        }
-    }
-}
-
-TEST_CASE("SimplexTree from a structured triangulation: point location")
+TEST_CASE("AABBTree<Simplex> from a structured triangulation: point location")
 {
     // Unit square, m x m quads, two triangles each
     const int m = 8;
@@ -305,7 +239,7 @@ TEST_CASE("SimplexTree from a structured triangulation: point location")
             cells.col(cc++) = Eigen::Vector3i(v00, v11, v01);
         }
     }
-    SimplexTree T(vertices, cells);
+    AABBTree T(simplices_from_mesh(vertices, cells));
     CHECK(T.size() == 2 * m * m);
 
     std::mt19937 gen(3007);
@@ -315,7 +249,7 @@ TEST_CASE("SimplexTree from a structured triangulation: point location")
         Eigen::Vector2d p(unif(gen), unif(gen));
         const int e = T.first_collision(p);
         CHECK(e >= 0);
-        CHECK(intersects(Eigen::VectorXd(p), T.object(e)));
+        CHECK(intersects(Point{p}, T.object(e)));
 
         // Barycentric coordinates: nonnegative, sum to one, reproduce p
         Eigen::VectorXd alpha = T.affine_coordinates(e, p);
@@ -327,173 +261,22 @@ TEST_CASE("SimplexTree from a structured triangulation: point location")
         Eigen::Vector2d outside(2.0 + unif(gen), unif(gen));
         CHECK(T.first_collision(outside) == -1);
     }
+    CHECK_THROWS_AS(simplices_from_mesh(vertices, Eigen::MatrixXi::Constant(3, 1, nv)), std::invalid_argument);
 }
 
-TEST_CASE("collision_pairs and self_collision_pairs match brute force")
+TEST_CASE("empty trees and inconsistent input")
 {
-    std::mt19937 gen(3008);
-    const int d = 2;
-    std::vector<Ellipsoid> eobjs = random_ellipsoid_objects(d, 80, gen);
-    std::vector<Simplex> sobjs = random_simplex_objects(d, 70, gen);
-    std::vector<Ball> bobjs = random_ball_objects(d, 60, gen);
-    std::vector<Box> xobjs = random_box_objects(d, 60, gen);
-
-    EllipsoidTree TE(eobjs, 1.0);
-    EllipsoidTree TE2(random_ellipsoid_objects(d, 50, gen), 0.8);
-    SimplexTree   TS(sobjs);
-    BallTree      TB(bobjs);
-    BoxTree       TX(xobjs);
-
-    auto as_set = []( const std::vector<std::pair<int, int>>& v )
-    { return std::set<std::pair<int, int>>(v.begin(), v.end()); };
-
-    // EllipsoidTree x EllipsoidTree with different build taus
-    {
-        std::set<std::pair<int, int>> brute;
-        for ( int ii = 0; ii < TE.size(); ++ii )
-        {
-            for ( int jj = 0; jj < TE2.size(); ++jj )
-            {
-                Ellipsoid Ea{TE.object(ii).mu, TE.tau() * TE.tau() * TE.object(ii).Sigma};
-                Ellipsoid Eb{TE2.object(jj).mu, TE2.tau() * TE2.tau() * TE2.object(jj).Sigma};
-                if ( intersects(Ea, Eb, 1.0) )
-                {
-                    brute.insert({ii, jj});
-                }
-            }
-        }
-        CHECK(as_set(collision_pairs(TE, TE2)) == brute);
-    }
-
-    // SimplexTree x EllipsoidTree (and the flipped order)
-    {
-        std::set<std::pair<int, int>> brute;
-        for ( int ii = 0; ii < TS.size(); ++ii )
-        {
-            for ( int jj = 0; jj < TE.size(); ++jj )
-            {
-                if ( intersects(TE.object(jj), TS.object(ii), TE.tau()) )
-                {
-                    brute.insert({ii, jj});
-                }
-            }
-        }
-        CHECK(as_set(collision_pairs(TS, TE)) == brute);
-
-        std::set<std::pair<int, int>> brute_flipped;
-        for ( const std::pair<int, int>& pr : brute )
-        {
-            brute_flipped.insert({pr.second, pr.first});
-        }
-        CHECK(as_set(collision_pairs(TE, TS)) == brute_flipped);
-    }
-
-    // BallTree x EllipsoidTree, BoxTree x EllipsoidTree
-    {
-        std::set<std::pair<int, int>> brute;
-        for ( int ii = 0; ii < TB.size(); ++ii )
-        {
-            for ( int jj = 0; jj < TE.size(); ++jj )
-            {
-                if ( intersects(TB.object(ii), TE.object(jj), TE.tau()) )
-                {
-                    brute.insert({ii, jj});
-                }
-            }
-        }
-        CHECK(as_set(collision_pairs(TB, TE)) == brute);
-    }
-    {
-        std::set<std::pair<int, int>> brute;
-        for ( int ii = 0; ii < TX.size(); ++ii )
-        {
-            for ( int jj = 0; jj < TE.size(); ++jj )
-            {
-                if ( intersects(TX.object(ii), TE.object(jj), TE.tau()) )
-                {
-                    brute.insert({ii, jj});
-                }
-            }
-        }
-        CHECK(as_set(collision_pairs(TX, TE)) == brute);
-    }
-
-    // Homogeneous pairs and self-collisions
-    {
-        std::set<std::pair<int, int>> brute;
-        for ( int ii = 0; ii < TX.size(); ++ii )
-        {
-            for ( int jj = 0; jj < TB.size(); ++jj )
-            {
-                if ( intersects(TX.object(ii), TB.object(jj)) )
-                {
-                    brute.insert({ii, jj});
-                }
-            }
-        }
-        CHECK(as_set(collision_pairs(TX, TB)) == brute);
-    }
-    {
-        std::set<std::pair<int, int>> brute;
-        for ( int ii = 0; ii < TE.size(); ++ii )
-        {
-            for ( int jj = ii + 1; jj < TE.size(); ++jj )
-            {
-                if ( intersects(TE.object(ii), TE.object(jj), TE.tau()) )
-                {
-                    brute.insert({ii, jj});
-                }
-            }
-        }
-        CHECK(as_set(TE.self_collision_pairs()) == brute);
-    }
-    {
-        std::set<std::pair<int, int>> brute;
-        for ( int ii = 0; ii < TB.size(); ++ii )
-        {
-            for ( int jj = ii + 1; jj < TB.size(); ++jj )
-            {
-                if ( intersects(TB.object(ii), TB.object(jj)) )
-                {
-                    brute.insert({ii, jj});
-                }
-            }
-        }
-        CHECK(as_set(TB.self_collision_pairs()) == brute);
-    }
-}
-
-TEST_CASE("batched queries agree with per-query loops across thread counts")
-{
-    std::mt19937 gen(3009);
-    const int d = 2;
-    EllipsoidTree T(random_ellipsoid_objects(d, 100, gen), 1.0);
-
-    std::vector<Ball> queries = random_ball_objects(d, 40, gen);
-    std::vector<std::vector<int>> serial(queries.size());
-    for ( size_t ii = 0; ii < queries.size(); ++ii )
-    {
-        serial[ii] = T.collisions(queries[ii]);
-    }
-    CHECK(T.collisions_batch(queries, 1) == serial);
-    CHECK(T.collisions_batch(queries, 4) == serial);
-    CHECK(T.collisions_batch(queries, 0.7, 4)
-          == [&]{ std::vector<std::vector<int>> out(queries.size());
-                  for ( size_t ii = 0; ii < queries.size(); ++ii )
-                  { out[ii] = T.collisions(queries[ii], 0.7); }
-                  return out; }());
-
-    Eigen::MatrixXd points = th::randn_matrix(d, 50, gen);
-    std::vector<std::vector<int>> serial_pts(points.cols());
-    for ( int ii = 0; ii < points.cols(); ++ii )
-    {
-        serial_pts[ii] = T.collisions(points.col(ii));
-    }
-    CHECK(T.point_collisions_batch(points, 3) == serial_pts);
-
-    // Empty trees answer queries with empty results
-    EllipsoidTree empty;
+    AABBTree<Ellipsoid> empty;
     CHECK(empty.size() == 0);
-    BoxTree empty_boxes;
-    CHECK(empty_boxes.collisions(Eigen::VectorXd::Zero(0)).empty());
+    CHECK(empty.collisions(Ball{Eigen::Vector2d::Zero(), 1.0}).empty());
+    CHECK(empty.self_collision_pairs().empty());
+    AABBTree<Ellipsoid> empty2(std::vector<Ellipsoid>{});
+    CHECK(empty2.first_collision(Eigen::Vector2d::Zero()) == -1);
+
+    std::vector<Ball> bad{Ball{Eigen::Vector2d::Zero(), 1.0}, Ball{Eigen::Vector3d::Zero(), 1.0}};
+    CHECK_THROWS_AS(static_cast<void>(AABBTree<Ball>(bad)), std::invalid_argument);
+    std::vector<Ball> negative{Ball{Eigen::Vector2d::Zero(), -1.0}};
+    CHECK_THROWS_AS(static_cast<void>(AABBTree<Ball>(negative)), std::invalid_argument);
+    std::vector<Ellipsoid> not_spd{Ellipsoid{Eigen::Vector2d::Zero(), -Eigen::Matrix2d::Identity()}};
+    CHECK_THROWS_AS(static_cast<void>(AABBTree<Ellipsoid>(not_spd)), std::invalid_argument);
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "doctest/doctest.h"
-#include "ellipsoid_tree/aabb_tree.hpp"
+#include "ellipsoid_tree/bvh.hpp"
 #include "ellipsoid_tree/geometric_sort.hpp"
 #include "test_helpers.hpp"
 
@@ -29,37 +29,47 @@ std::pair<Eigen::MatrixXd, Eigen::MatrixXd> random_boxes( int d, int n, std::mt1
     return {lo, hi};
 }
 
-std::vector<int> sorted( std::vector<int> v )
-{
-    std::sort(v.begin(), v.end());
-    return v;
-}
-
 } // end anonymous namespace
 
-TEST_CASE("AABBTree structural invariants")
+TEST_CASE("BVH<AABB> structural invariants")
 {
     std::mt19937 gen(2001);
+    BuildOptions exact;
+    exact.relative_padding = 0.0;
     for ( int n : {1, 2, 3, 7, 100, 1000} )
     {
         const int d = 1 + (n % 4);
         auto [lo, hi] = random_boxes(d, n, gen);
-        AABBTree T(lo, hi);
+        BVH<AABB> T(lo, hi, exact);
+        BVH<AABB> P(lo, hi); // default padding
 
         CHECK(T.num_leaves() == n);
         CHECK(T.num_nodes() == 2 * n - 1);
+        CHECK(static_cast<int>(T.permutation().size()) == n);
 
         std::set<int> seen_externals;
         for ( int b = 0; b < T.num_nodes(); ++b )
         {
+            CHECK(T.node_measure(b) >= 0.0);
+            const std::pair<int, int> range = T.leaf_range(b);
+            for ( int k = range.first; k < range.second; ++k )
+            {
+                const int e = T.permutation()[k];
+                CHECK((T.node_lo(b).array() <= lo.col(e).array()).all());
+                CHECK((hi.col(e).array() <= T.node_hi(b).array()).all());
+            }
             if ( T.is_leaf(b) )
             {
                 const int e = T.external_index(b);
                 CHECK(e >= 0);
                 CHECK(e < n);
+                CHECK(range.second - range.first == 1);
                 seen_externals.insert(e);
+                // Unpadded leaf boxes are the input boxes; padded ones strictly contain them
                 CHECK((T.node_lo(b) - lo.col(e)).cwiseAbs().maxCoeff() == 0.0);
                 CHECK((T.node_hi(b) - hi.col(e)).cwiseAbs().maxCoeff() == 0.0);
+                CHECK((P.node_lo(b).array() < lo.col(e).array()).all());
+                CHECK((hi.col(e).array() < P.node_hi(b).array()).all());
             }
             else
             {
@@ -69,87 +79,45 @@ TEST_CASE("AABBTree structural invariants")
                 {
                     CHECK((T.node_lo(b).array() <= T.node_lo(child).array()).all());
                     CHECK((T.node_hi(child).array() <= T.node_hi(b).array()).all());
+                    CHECK(T.node_measure(child) <= T.node_measure(b));
                 }
             }
         }
         CHECK(static_cast<int>(seen_externals.size()) == n);
     }
 
-    AABBTree empty;
+    BVH<AABB> empty;
     CHECK(empty.empty());
-    CHECK(empty.point_collisions(Eigen::VectorXd::Zero(2)).empty());
+    int calls = 0;
+    empty.visit([&]( int ) { calls += 1; return true; }, [&]( int ) { calls += 1; return true; });
+    CHECK(calls == 0);
 }
 
-TEST_CASE("AABBTree point/box/ball collisions against brute force")
+TEST_CASE("BVH topology depends only on the leaf centers")
 {
-    std::mt19937 gen(2002);
-    for ( int rep = 0; rep < 6; ++rep )
-    {
-        const int d = 1 + (rep % 4);
-        const int n = 300;
-        auto [lo, hi] = random_boxes(d, n, gen);
-        AABBTree T(lo, hi);
-
-        for ( int qq = 0; qq < 30; ++qq )
-        {
-            Eigen::VectorXd p = th::randn_vector(d, gen, 2.0);
-            std::vector<int> brute_p;
-            for ( int ii = 0; ii < n; ++ii )
-            {
-                if ( (lo.col(ii).array() <= p.array()).all()
-                     && (p.array() <= hi.col(ii).array()).all() )
-                {
-                    brute_p.push_back(ii);
-                }
-            }
-            CHECK(sorted(T.point_collisions(p)) == brute_p);
-
-            Eigen::VectorXd qc = th::randn_vector(d, gen, 2.0);
-            Eigen::VectorXd qw = th::randn_vector(d, gen, 0.4).cwiseAbs()
-                                 + Eigen::VectorXd::Constant(d, 0.05);
-            Eigen::VectorXd qlo = qc - qw;
-            Eigen::VectorXd qhi = qc + qw;
-            std::vector<int> brute_b;
-            for ( int ii = 0; ii < n; ++ii )
-            {
-                if ( (qlo.array() <= hi.col(ii).array()).all()
-                     && (lo.col(ii).array() <= qhi.array()).all() )
-                {
-                    brute_b.push_back(ii);
-                }
-            }
-            CHECK(sorted(T.box_collisions(qlo, qhi)) == brute_b);
-
-            const double r = 0.2 + 0.5 * qq / 30.0;
-            std::vector<int> brute_ball;
-            for ( int ii = 0; ii < n; ++ii )
-            {
-                Eigen::VectorXd closest = qc.cwiseMax(lo.col(ii)).cwiseMin(hi.col(ii));
-                if ( (closest - qc).squaredNorm() <= r * r )
-                {
-                    brute_ball.push_back(ii);
-                }
-            }
-            CHECK(sorted(T.ball_collisions(qc, r)) == brute_ball);
-        }
-    }
+    std::mt19937 gen(2006);
+    auto [lo, hi] = random_boxes(3, 257, gen);
+    // Same centers, different extents: identical permutation
+    Eigen::MatrixXd c = 0.5 * (lo + hi);
+    Eigen::MatrixXd w = 0.5 * (hi - lo);
+    BVH<AABB> A(lo, hi);
+    BVH<AABB> B(c - 3.0 * w, c + 3.0 * w);
+    CHECK(A.permutation() == B.permutation());
 }
 
-TEST_CASE("AABBTree visit early exit stops the traversal")
+TEST_CASE("BVH<AABB> visit early exit stops the traversal")
 {
     std::mt19937 gen(2003);
     auto [lo, hi] = random_boxes(2, 200, gen);
-    AABBTree T(lo, hi);
+    BVH<AABB> T(lo, hi);
 
-    // A query point covered by many boxes: stop after the first hit
+    // A query point covered by at least one box: stop after the first hit
     Eigen::VectorXd p = 0.5 * (lo.col(0) + hi.col(0));
-    REQUIRE(T.point_collisions(p).size() >= 1);
+    auto contains = [&]( int b )
+    { return (T.node_lo(b).array() <= p.array()).all() && (p.array() <= T.node_hi(b).array()).all(); };
 
     int calls = 0;
-    const bool completed = T.visit(
-        [&]( const auto& blo, const auto& bhi )
-        { return (blo.array() <= p.array()).all() && (p.array() <= bhi.array()).all(); },
-        [&]( int ) { calls += 1; return false; });
+    const bool completed = T.visit(contains, [&]( int ) { calls += 1; return false; });
     CHECK(!completed);
     CHECK(calls == 1);
 }
@@ -157,6 +125,8 @@ TEST_CASE("AABBTree visit early exit stops the traversal")
 TEST_CASE("visit_pairs and visit_self_pairs against brute force")
 {
     std::mt19937 gen(2004);
+    BuildOptions exact;
+    exact.relative_padding = 0.0;
     for ( int rep = 0; rep < 6; ++rep )
     {
         const int d = 2 + (rep % 2);
@@ -164,8 +134,8 @@ TEST_CASE("visit_pairs and visit_self_pairs against brute force")
         const int m = 90;
         auto [loA, hiA] = random_boxes(d, n, gen);
         auto [loB, hiB] = random_boxes(d, m, gen);
-        AABBTree A(loA, hiA);
-        AABBTree B(loB, hiB);
+        BVH<AABB> A(loA, hiA, exact);
+        BVH<AABB> B(loB, hiB, exact);
 
         auto boxes_overlap = [&]( const Eigen::VectorXd& l1, const Eigen::VectorXd& h1,
                                   const Eigen::VectorXd& l2, const Eigen::VectorXd& h2 )
@@ -185,8 +155,7 @@ TEST_CASE("visit_pairs and visit_self_pairs against brute force")
         }
         std::set<std::pair<int, int>> dual;
         visit_pairs(A, B,
-                    [&]( const auto& l1, const auto& h1, const auto& l2, const auto& h2 )
-                    { return (l1.array() <= h2.array()).all() && (l2.array() <= h1.array()).all(); },
+                    [&]( int a, int b ) { return boxes_overlap(A.node_lo(a), A.node_hi(a), B.node_lo(b), B.node_hi(b)); },
                     [&]( int ia, int ib )
                     {
                         const bool inserted = dual.insert({ia, ib}).second;
@@ -209,8 +178,7 @@ TEST_CASE("visit_pairs and visit_self_pairs against brute force")
         }
         std::set<std::pair<int, int>> dual_self;
         visit_self_pairs(A,
-                         [&]( const auto& l1, const auto& h1, const auto& l2, const auto& h2 )
-                         { return (l1.array() <= h2.array()).all() && (l2.array() <= h1.array()).all(); },
+                         [&]( int a, int b ) { return boxes_overlap(A.node_lo(a), A.node_hi(a), A.node_lo(b), A.node_hi(b)); },
                          [&]( int ia, int ib )
                          {
                              const bool inserted =
@@ -223,16 +191,22 @@ TEST_CASE("visit_pairs and visit_self_pairs against brute force")
     }
 
     // Empty trees are fine
-    AABBTree empty;
+    BVH<AABB> empty;
     std::mt19937 gen2(1);
     auto [lo1, hi1] = random_boxes(2, 5, gen2);
-    AABBTree small(lo1, hi1);
+    BVH<AABB> small(lo1, hi1);
     int calls = 0;
-    visit_pairs(empty, small, [](const auto&, const auto&, const auto&, const auto&) { return true; },
-                [&](int, int) { calls += 1; return true; });
-    visit_self_pairs(empty, [](const auto&, const auto&, const auto&, const auto&) { return true; },
-                     [&](int, int) { calls += 1; return true; });
+    visit_pairs(empty, small, []( int, int ) { return true; }, [&]( int, int ) { calls += 1; return true; });
+    visit_self_pairs(empty, []( int, int ) { return true; }, [&]( int, int ) { calls += 1; return true; });
     CHECK(calls == 0);
+}
+
+TEST_CASE("mean-width measure of boxes")
+{
+    // c_d = Gamma(d/2) / (sqrt(pi) Gamma((d+1)/2)): 2/pi in 2D, 1/2 in 3D
+    CHECK(detail::mean_width_box_factor(2) == doctest::Approx(2.0 / 3.141592653589793));
+    CHECK(detail::mean_width_box_factor(3) == doctest::Approx(0.5));
+    CHECK(detail::mean_width_box_factor(1) == doctest::Approx(1.0));
 }
 
 TEST_CASE("geometric_sort: permutation, determinism, block structure")
