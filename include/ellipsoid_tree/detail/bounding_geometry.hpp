@@ -92,5 +92,137 @@ inline double farthest_squared( const SimplexRef& S, const Eigen::Ref<const Eige
     return (S.V.colwise() - c).colwise().squaredNorm().maxCoeff();
 }
 
+// ---- First and second moments (uniform distribution on the set) ----
+
+// Mean m and covariance S of each leaf type.
+inline void moments( const PointRef& P, Eigen::VectorXd& m, Eigen::MatrixXd& S )
+{
+    m = P.x;
+    S.setZero(P.x.size(), P.x.size());
+}
+
+inline void moments( const AABBRef& B, Eigen::VectorXd& m, Eigen::MatrixXd& S )
+{
+    m = 0.5 * (B.lo + B.hi);
+    S = ((B.hi - B.lo).array().square() / 12.0).matrix().asDiagonal();
+}
+
+inline void moments( const BallRef& B, Eigen::VectorXd& m, Eigen::MatrixXd& S )
+{
+    const int d = static_cast<int>(B.c.size());
+    m = B.c;
+    S = (B.r * B.r / (d + 2.0)) * Eigen::MatrixXd::Identity(d, d);
+}
+
+inline void moments( const EllipsoidRef& E, Eigen::VectorXd& m, Eigen::MatrixXd& S )
+{
+    const int d = static_cast<int>(E.mu.size());
+    m = E.mu;
+    S = ellipsoid_sigma(E) / (d + 2.0);
+}
+
+// Uniform measure on the K-vertex simplex: E[x x^T] = (sum v v^T + s s^T) / (K (K+1)).
+inline void moments( const SimplexRef& S_, Eigen::VectorXd& m, Eigen::MatrixXd& S )
+{
+    const double K = static_cast<double>(S_.V.cols());
+    m = S_.V.rowwise().mean();
+    // Centered at m for accuracy: with W = V - m 1^T, sum_k w_k = 0, so
+    // Cov = W W^T / (K (K+1)).
+    const Eigen::MatrixXd W = S_.V.colwise() - m;
+    S = (W * W.transpose()) / (K * (K + 1.0));
+}
+
+// ---- Farthest point in an ellipsoid's metric (ellipsoid nodes) ----
+//
+// max over the leaf of (x - c)^T C^{-1} (x - c) with C = Qc diag(gamma) Qc^T;
+// in whitened coordinates w(v) = gamma^{-1/2} .* (Qc^T v) this is ||w(x - c)||^2.
+
+struct Whitening
+{
+    Eigen::Ref<const Eigen::VectorXd> c;
+    Eigen::Ref<const Eigen::MatrixXd> Q;
+    Eigen::VectorXd                   inv_sqrt_gamma;
+
+    Eigen::VectorXd apply( const Eigen::Ref<const Eigen::VectorXd>& v ) const
+    {
+        return inv_sqrt_gamma.cwiseProduct(Q.transpose() * v);
+    }
+};
+
+inline double farthest_metric( const PointRef& P, const Whitening& W )
+{
+    return W.apply(P.x - W.c).squaredNorm();
+}
+
+inline double farthest_metric( const SimplexRef& S, const Whitening& W )
+{
+    double best = 0.0;
+    for ( int kk = 0; kk < S.V.cols(); ++kk )
+    {
+        best = std::max(best, W.apply(S.V.col(kk) - W.c).squaredNorm());
+    }
+    return best;
+}
+
+// A convex function is maximized at a corner: exact by enumeration in low
+// dimension; above that, the triangle-inequality bound
+// (||w(m - c)|| + sum_k h_k ||w(e_k)||)^2.
+inline double farthest_metric( const AABBRef& B, const Whitening& W )
+{
+    const int d = static_cast<int>(B.lo.size());
+    if ( d <= 8 )
+    {
+        double best = 0.0;
+        Eigen::VectorXd x(d);
+        for ( int mask = 0; mask < (1 << d); ++mask )
+        {
+            for ( int kk = 0; kk < d; ++kk )
+            {
+                x(kk) = (mask & (1 << kk)) ? B.hi(kk) : B.lo(kk);
+            }
+            best = std::max(best, W.apply(x - W.c).squaredNorm());
+        }
+        return best;
+    }
+    double r = W.apply(0.5 * (B.lo + B.hi) - W.c).norm();
+    for ( int kk = 0; kk < d; ++kk )
+    {
+        r += 0.5 * (B.hi(kk) - B.lo(kk)) * W.inv_sqrt_gamma.cwiseProduct(W.Q.row(kk).transpose()).norm();
+    }
+    return r * r;
+}
+
+// x = c_i + r u, ||u|| <= 1: b = w(c_i - c), G = r W, G^T G = Qc diag(r^2 / gamma) Qc^T,
+// so P = Qc, D = r^2 / gamma, g = r gamma^{-1/2} .* b.
+inline double farthest_metric( const BallRef& B, const Whitening& W )
+{
+    const Eigen::VectorXd b = W.apply(B.c - W.c);
+    if ( B.r <= 0.0 )
+    {
+        return b.squaredNorm();
+    }
+    const Eigen::VectorXd g = B.r * W.inv_sqrt_gamma.cwiseProduct(b);
+    const Eigen::VectorXd D = (B.r * B.r) * W.inv_sqrt_gamma.cwiseAbs2();
+    return trust_region_max(b.squaredNorm(), g, D);
+}
+
+// x = mu + Q_i diag(lambda_i)^{1/2} u: b = w(mu - c), G = W Q_i diag(lambda_i)^{1/2};
+// one d x d symmetric eigensolve of G^T G.
+inline double farthest_metric( const EllipsoidRef& E, const Whitening& W )
+{
+    const int d = static_cast<int>(E.mu.size());
+    const Eigen::VectorXd b = W.apply(E.mu - W.c);
+    Eigen::MatrixXd G(d, d);
+    for ( int kk = 0; kk < d; ++kk )
+    {
+        G.col(kk) = std::sqrt(std::max(E.lambda(kk), 0.0)) * W.apply(E.Q.col(kk));
+    }
+    Eigen::MatrixXd M = G.transpose() * G;
+    M = 0.5 * (M + M.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(M);
+    const Eigen::VectorXd g = es.eigenvectors().transpose() * (G.transpose() * b);
+    return trust_region_max(b.squaredNorm(), g, es.eigenvalues());
+}
+
 } // end namespace detail
 } // end namespace ellipsoid_tree

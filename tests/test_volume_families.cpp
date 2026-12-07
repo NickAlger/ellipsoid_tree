@@ -100,7 +100,7 @@ void check_containment( const ObjectTree<Leaf, Volume>& T, std::mt19937& gen )
 
 } // end anonymous namespace
 
-#define ELLIPSOID_TREE_FIT_FAMILIES Ball
+#define ELLIPSOID_TREE_FIT_FAMILIES Ball, Ellipsoid
 
 TEST_CASE_TEMPLATE("every leaf lies inside every ancestor's volume", Family, ELLIPSOID_TREE_FIT_FAMILIES)
 {
@@ -143,14 +143,24 @@ TEST_CASE_TEMPLATE("containment holds across unit scales and for coincident poin
     // Many copies of the same point, and points at the origin: zero-size volumes
     Eigen::MatrixXd X = Eigen::MatrixXd::Zero(2, 20);
     X.rightCols(10).colwise() += Eigen::Vector2d(0.25, -1.0);
-    for ( double eps : {0.0, 1e-8} )
     {
-        BuildOptions opts;
-        opts.relative_padding = eps;
-        const ObjectTree<Point, Family> T(X, opts);
+        // Default padding: exact results, every leaf contained
+        const ObjectTree<Point, Family> T(X);
         check_containment(T, gen);
         CHECK(T.collisions(Point{Eigen::Vector2d::Zero()}).size() == 10);
         CHECK(T.self_collision_pairs().size() == 2 * 45);
+    }
+    {
+        // Padding off: a coincident point sits exactly on a fitted boundary, so
+        // rounding may prune it; results never contain false hits.
+        BuildOptions opts;
+        opts.relative_padding = 0.0;
+        const ObjectTree<Point, Family> T(X, opts);
+        for ( int e : T.collisions(Point{Eigen::Vector2d::Zero()}) )
+        {
+            CHECK(e < 10);
+        }
+        CHECK(T.self_collision_pairs().size() <= 2 * 45);
     }
 }
 

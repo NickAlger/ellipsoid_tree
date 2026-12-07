@@ -225,6 +225,27 @@ struct VolumeFamily<Ball>
     static auto with_node_ref( const BVH<Ball>& T, int b, Fn&& fn );
 };
 
+/// The Ellipsoid family: a center and principal axes (Q, lambda) per node (plus the node AABB).
+template <>
+struct VolumeFamily<Ellipsoid>
+{
+    struct Store
+    {
+        Eigen::MatrixXd center; // (dim, num_nodes)
+        Eigen::MatrixXd Q;      // (dim*dim, num_nodes): eigenvectors, column-major per node
+        Eigen::MatrixXd lambda; // (dim, num_nodes): eigenvalues (squared semi-axes)
+        void resize( int d, int n ) { center.resize(d, n); Q.resize(d * d, n); lambda.resize(d, n); }
+    };
+
+    template <class Leaves>
+    static void fit( BVH<Ellipsoid>& T, const Leaves& leaves );
+
+    static double measure( const BVH<Ellipsoid>& T, int b );
+
+    template <class Fn>
+    static auto with_node_ref( const BVH<Ellipsoid>& T, int b, Fn&& fn );
+};
+
 } // end namespace detail
 
 
@@ -567,6 +588,160 @@ template <class Fn>
 inline auto VolumeFamily<Ball>::with_node_ref( const BVH<Ball>& T, int b, Fn&& fn )
 {
     return fn(BallRef{T.volume_store().center.col(b), T.volume_store().radius(b)});
+}
+
+// ---- Ellipsoid family ----
+
+// Fits an ellipsoid around weighted items. for_each_item(visit) must call
+// visit(ref, weight) once per item (any view type).
+//  1. Center and shape by moment matching: c = weighted mean of the items'
+//     means, C = weighted mean of (covariance + (m - c)(m - c)^T).
+//  2. Regularize: C <- C + reg tr(C)/d I (C = I if all items are one point).
+//  3. Eigendecompose C = Q diag(gamma) Q^T: the node's axes.
+//  4. Scale: s^2 = max over item points of (x - c)^T C^{-1} (x - c); lambda = s^2 gamma.
+//  5. Pad (outer bound of the Minkowski sum with a ball of radius delta, so
+//     it stays an ellipsoid with the same axes) and floor lambda above zero.
+template <class ForEachItem>
+inline void fit_ellipsoid( int d, const BuildOptions& opts, ForEachItem&& for_each_item,
+                           Eigen::Ref<Eigen::VectorXd> c_out, Eigen::Ref<Eigen::VectorXd> Q_out,
+                           Eigen::Ref<Eigen::VectorXd> lambda_out )
+{
+    // Moments, accumulated relative to the first item's mean to avoid cancellation.
+    Eigen::VectorXd ref;
+    Eigen::VectorXd m_acc = Eigen::VectorXd::Zero(d);
+    Eigen::MatrixXd S_acc = Eigen::MatrixXd::Zero(d, d);
+    double w_acc = 0.0;
+    Eigen::VectorXd m;
+    Eigen::MatrixXd S;
+    for_each_item([&]( const auto& item, double weight )
+    {
+        moments(item, m, S);
+        if ( ref.size() == 0 )
+        {
+            ref = m;
+        }
+        const Eigen::VectorXd dm = m - ref;
+        m_acc += weight * dm;
+        S_acc += weight * (S + dm * dm.transpose());
+        w_acc += weight;
+    });
+    const Eigen::VectorXd shift = m_acc / w_acc;
+    const Eigen::VectorXd c = ref + shift;
+    Eigen::MatrixXd C = S_acc / w_acc - shift * shift.transpose();
+    C = 0.5 * (C + C.transpose());
+
+    const double tr = C.trace();
+    if ( !(tr > 0.0) )
+    {
+        C = Eigen::MatrixXd::Identity(d, d);
+    }
+    else
+    {
+        C.diagonal().array() += opts.shape_regularization * tr / d;
+    }
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(C);
+    Eigen::VectorXd gamma = es.eigenvalues();
+    const double gmax = gamma.maxCoeff();
+    gamma = gamma.cwiseMax(1e-12 * gmax); // guards a user-set zero regularization
+    const Whitening W{c, es.eigenvectors(), gamma.cwiseSqrt().cwiseInverse()};
+
+    double s2 = 0.0;
+    for_each_item([&]( const auto& item, double ) { s2 = std::max(s2, farthest_metric(item, W)); });
+
+    Eigen::VectorXd lambda = s2 * gamma;
+    const double cinf  = (d > 0) ? c.cwiseAbs().maxCoeff() : 0.0;
+    const double lmax  = lambda.maxCoeff();
+    const double delta = padding_delta(opts.relative_padding, cinf, std::sqrt(lmax));
+    if ( delta > 0.0 )
+    {
+        if ( lmax > 0.0 )
+        {
+            const double p = delta / std::sqrt(lmax);
+            lambda = (1.0 + p) * lambda + Eigen::VectorXd::Constant(d, (1.0 + 1.0 / p) * delta * delta);
+        }
+        else
+        {
+            lambda.setConstant(delta * delta);
+        }
+    }
+    // Strictly positive axes (a zero-size node around coincident points at the origin)
+    double floor = std::numeric_limits<double>::epsilon() * (cinf + std::sqrt(lambda.maxCoeff()));
+    floor = (floor > 0.0) ? floor * floor : 1e-300;
+    lambda = lambda.cwiseMax(floor);
+
+    c_out      = c;
+    Q_out      = Eigen::Map<const Eigen::VectorXd>(es.eigenvectors().data(), d * d);
+    lambda_out = lambda;
+}
+
+template <class Leaves>
+inline void VolumeFamily<Ellipsoid>::fit( BVH<Ellipsoid>& T, const Leaves& leaves )
+{
+    const int nn = T.num_nodes();
+    if ( nn == 0 )
+    {
+        return;
+    }
+    Store& st = T.volume_store();
+    const BuildOptions& opts = T.options();
+    const int d = T.dim();
+
+    auto fit_node = [&]( int b )
+    {
+        const std::pair<int, int> range = T.leaf_range(b);
+        fit_ellipsoid(d, opts,
+            [&]( auto&& visit )
+            {
+                for ( int k = range.first; k < range.second; ++k )
+                {
+                    leaves.with_leaf_ref(T.permutation()[k], [&]( const auto& r ) { visit(r, 1.0); return 0; });
+                }
+            },
+            st.center.col(b), st.Q.col(b), st.lambda.col(b));
+    };
+
+    const int first_leaf = T.num_leaves() - 1;
+    const int fit_begin  = (opts.fit == FitMode::from_leaves) ? 0 : first_leaf;
+    parallel_for(fit_begin, nn, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+    {
+        for ( std::ptrdiff_t b = aa; b < bb; ++b )
+        {
+            fit_node(static_cast<int>(b));
+        }
+    }, opts.num_threads);
+
+    if ( opts.fit == FitMode::from_children )
+    {
+        for ( int b = first_leaf - 1; b >= 0; --b )
+        {
+            fit_ellipsoid(d, opts,
+                [&]( auto&& visit )
+                {
+                    for ( int child : {2 * b + 1, 2 * b + 2} )
+                    {
+                        const std::pair<int, int> range = T.leaf_range(child);
+                        with_node_ref(T, child, [&]( const auto& r ) { visit(r, range.second - range.first); return 0; });
+                    }
+                },
+                st.center.col(b), st.Q.col(b), st.lambda.col(b));
+        }
+    }
+}
+
+inline double VolumeFamily<Ellipsoid>::measure( const BVH<Ellipsoid>& T, int b )
+{
+    const double box = mean_width_box_factor(T.dim()) * (T.node_hi(b) - T.node_lo(b)).sum();
+    const double ell = 2.0 * std::sqrt(T.volume_store().lambda.col(b).sum() / T.dim());
+    return std::min(ell, box);
+}
+
+template <class Fn>
+inline auto VolumeFamily<Ellipsoid>::with_node_ref( const BVH<Ellipsoid>& T, int b, Fn&& fn )
+{
+    const int d = T.dim();
+    const Store& st = T.volume_store();
+    Eigen::Map<const Eigen::MatrixXd> Q(st.Q.col(b).data(), d, d);
+    return fn(EllipsoidRef{st.center.col(b), Q, st.lambda.col(b)});
 }
 
 } // end namespace detail

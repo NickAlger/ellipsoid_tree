@@ -643,6 +643,23 @@ BallTree( Eigen::MatrixXd, BuildOptions ) -> BallTree<Point>;
 /// @endcond
 
 
+/// Tree whose internal nodes are ellipsoids (an ellipsoid tree), over leaf objects of type Leaf.
+template <class Leaf>
+class EllipsoidTree : public ObjectTree<Leaf, Ellipsoid>
+{
+public:
+    using ObjectTree<Leaf, Ellipsoid>::ObjectTree;
+    EllipsoidTree() = default;
+};
+
+/// @cond
+template <class Leaf> EllipsoidTree( std::vector<Leaf> ) -> EllipsoidTree<Leaf>;
+template <class Leaf> EllipsoidTree( std::vector<Leaf>, BuildOptions ) -> EllipsoidTree<Leaf>;
+EllipsoidTree( Eigen::MatrixXd ) -> EllipsoidTree<Point>;
+EllipsoidTree( Eigen::MatrixXd, BuildOptions ) -> EllipsoidTree<Point>;
+/// @endcond
+
+
 /// Every intersecting pair (i, j) with i an object of A and j an object of B,
 /// found in one simultaneous descent of both trees. The trees may differ in
 /// node family and in leaf type. The verdict for each pair is

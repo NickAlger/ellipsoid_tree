@@ -6,30 +6,6 @@
 
 using namespace tree_test_support;
 
-namespace {
-
-// collision_pairs between two trees of the given families, for every pair of leaf types.
-template <class FamilyA, class FamilyB>
-void check_all_leaf_pairs( std::mt19937& gen )
-{
-    for ( int d : {2, 3} )
-    {
-        for_each_leaf_type([&]( auto tag_a )
-        {
-            using LA = decltype(tag_a);
-            const ObjectTree<LA, FamilyA> A(random_objects<LA>(d, 70, gen));
-            for_each_leaf_type([&]( auto tag_b )
-            {
-                using LB = decltype(tag_b);
-                const ObjectTree<LB, FamilyB> B(random_objects<LB>(d, 60, gen));
-                check_pairs(A, B);
-            });
-        });
-    }
-}
-
-} // end anonymous namespace
-
 TEST_CASE("collision_pairs equals brute force: AABB x AABB families")
 {
     std::mt19937 gen(4001);
