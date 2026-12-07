@@ -45,6 +45,7 @@
 
 #include "ellipsoid_tree/geometry.hpp"
 #include "ellipsoid_tree/intersections.hpp"
+#include "ellipsoid_tree/detail/bounding_geometry.hpp"
 #include "ellipsoid_tree/detail/parallel_for.hpp"
 
 namespace ellipsoid_tree {
@@ -202,6 +203,26 @@ struct VolumeFamily<AABB>
 
     template <class Fn>
     static auto with_node_ref( const BVH<AABB>& T, int b, Fn&& fn );
+};
+
+/// The Ball family: a center and radius per node (plus the node AABB).
+template <>
+struct VolumeFamily<Ball>
+{
+    struct Store
+    {
+        Eigen::MatrixXd center; // (dim, num_nodes)
+        Eigen::VectorXd radius; // (num_nodes)
+        void resize( int d, int n ) { center.resize(d, n); radius.resize(n); }
+    };
+
+    template <class Leaves>
+    static void fit( BVH<Ball>& T, const Leaves& leaves );
+
+    static double measure( const BVH<Ball>& T, int b );
+
+    template <class Fn>
+    static auto with_node_ref( const BVH<Ball>& T, int b, Fn&& fn );
 };
 
 } // end namespace detail
@@ -452,6 +473,100 @@ template <class Fn>
 inline auto VolumeFamily<AABB>::with_node_ref( const BVH<AABB>& T, int b, Fn&& fn )
 {
     return fn(AABBRef{T.node_lo(b), T.node_hi(b)});
+}
+
+// ---- Ball family ----
+
+// Smallest ball containing balls (c1, r1) and (c2, r2), written to (c, r).
+inline void merge_balls( const Eigen::Ref<const Eigen::VectorXd>& c1, double r1,
+                         const Eigen::Ref<const Eigen::VectorXd>& c2, double r2,
+                         Eigen::Ref<Eigen::VectorXd> c, double& r )
+{
+    const Eigen::VectorXd dv = c2 - c1;
+    const double dist = dv.norm();
+    if ( dist + r2 <= r1 )
+    {
+        c = c1;
+        r = r1;
+    }
+    else if ( dist + r1 <= r2 )
+    {
+        c = c2;
+        r = r2;
+    }
+    else
+    {
+        r = 0.5 * (dist + r1 + r2);
+        c = c1 + ((r - r1) / dist) * dv;
+    }
+}
+
+// Radius enlarged by relative padding.
+inline double padded_radius( const Eigen::Ref<const Eigen::VectorXd>& c, double r, double relative_padding )
+{
+    const double cinf = (c.size() > 0) ? c.cwiseAbs().maxCoeff() : 0.0;
+    return r + padding_delta(relative_padding, cinf, r);
+}
+
+template <class Leaves>
+inline void VolumeFamily<Ball>::fit( BVH<Ball>& T, const Leaves& leaves )
+{
+    const int nn = T.num_nodes();
+    if ( nn == 0 )
+    {
+        return;
+    }
+    Store& st = T.volume_store();
+    const BuildOptions& opts = T.options();
+
+    // Center at the node box center; radius = farthest leaf point from it.
+    auto fit_node = [&]( int b )
+    {
+        const Eigen::VectorXd c = 0.5 * (T.node_lo(b) + T.node_hi(b));
+        double r2 = 0.0;
+        const std::pair<int, int> range = T.leaf_range(b);
+        for ( int k = range.first; k < range.second; ++k )
+        {
+            const double f2 = leaves.with_leaf_ref(T.permutation()[k],
+                                                   [&]( const auto& r ) { return farthest_squared(r, c); });
+            r2 = std::max(r2, f2);
+        }
+        st.center.col(b) = c;
+        st.radius(b)     = padded_radius(c, std::sqrt(r2), opts.relative_padding);
+    };
+
+    const int first_leaf = T.num_leaves() - 1;
+    const int fit_begin  = (opts.fit == FitMode::from_leaves) ? 0 : first_leaf;
+    parallel_for(fit_begin, nn, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+    {
+        for ( std::ptrdiff_t b = aa; b < bb; ++b )
+        {
+            fit_node(static_cast<int>(b));
+        }
+    }, opts.num_threads);
+
+    if ( opts.fit == FitMode::from_children )
+    {
+        for ( int b = first_leaf - 1; b >= 0; --b )
+        {
+            double r = 0.0;
+            merge_balls(st.center.col(2 * b + 1), st.radius(2 * b + 1),
+                        st.center.col(2 * b + 2), st.radius(2 * b + 2), st.center.col(b), r);
+            st.radius(b) = padded_radius(st.center.col(b), r, opts.relative_padding);
+        }
+    }
+}
+
+inline double VolumeFamily<Ball>::measure( const BVH<Ball>& T, int b )
+{
+    const double box = mean_width_box_factor(T.dim()) * (T.node_hi(b) - T.node_lo(b)).sum();
+    return std::min(2.0 * T.volume_store().radius(b), box);
+}
+
+template <class Fn>
+inline auto VolumeFamily<Ball>::with_node_ref( const BVH<Ball>& T, int b, Fn&& fn )
+{
+    return fn(BallRef{T.volume_store().center.col(b), T.volume_store().radius(b)});
 }
 
 } // end namespace detail

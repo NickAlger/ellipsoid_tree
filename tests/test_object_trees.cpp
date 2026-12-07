@@ -8,7 +8,7 @@
 using namespace tree_test_support;
 
 // The node families under test.
-#define ELLIPSOID_TREE_TEST_FAMILIES AABB
+#define ELLIPSOID_TREE_TEST_FAMILIES AABB, Ball
 
 TEST_CASE_TEMPLATE("tree queries equal brute force for every leaf and query type", Family, ELLIPSOID_TREE_TEST_FAMILIES)
 {

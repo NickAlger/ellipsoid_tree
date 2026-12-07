@@ -11,6 +11,7 @@ add_executable(ellipsoid_tree_tests
     test_box_forest.cpp
     test_object_trees.cpp
     test_tree_pairs.cpp
+    test_volume_families.cpp
     test_kd_tree.cpp
     test_batch_picker.cpp
     test_simplex_mesh.cpp

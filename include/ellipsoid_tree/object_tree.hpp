@@ -626,6 +626,23 @@ AABBTree( Eigen::MatrixXd, BuildOptions ) -> AABBTree<Point>;
 /// @endcond
 
 
+/// Tree whose internal nodes are balls (a ball tree), over leaf objects of type Leaf.
+template <class Leaf>
+class BallTree : public ObjectTree<Leaf, Ball>
+{
+public:
+    using ObjectTree<Leaf, Ball>::ObjectTree;
+    BallTree() = default;
+};
+
+/// @cond
+template <class Leaf> BallTree( std::vector<Leaf> ) -> BallTree<Leaf>;
+template <class Leaf> BallTree( std::vector<Leaf>, BuildOptions ) -> BallTree<Leaf>;
+BallTree( Eigen::MatrixXd ) -> BallTree<Point>;
+BallTree( Eigen::MatrixXd, BuildOptions ) -> BallTree<Point>;
+/// @endcond
+
+
 /// Every intersecting pair (i, j) with i an object of A and j an object of B,
 /// found in one simultaneous descent of both trees. The trees may differ in
 /// node family and in leaf type. The verdict for each pair is

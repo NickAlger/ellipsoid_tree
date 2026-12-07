@@ -36,6 +36,19 @@ TEST_CASE("collision_pairs equals brute force: AABB x AABB families")
     check_all_leaf_pairs<AABB, AABB>(gen);
 }
 
+TEST_CASE("collision_pairs equals brute force: AABB x Ball families")
+{
+    std::mt19937 gen(4003);
+    check_all_leaf_pairs<AABB, Ball>(gen);
+    check_all_leaf_pairs<Ball, AABB>(gen);
+}
+
+TEST_CASE("collision_pairs equals brute force: Ball x Ball families")
+{
+    std::mt19937 gen(4004);
+    check_all_leaf_pairs<Ball, Ball>(gen);
+}
+
 TEST_CASE("collision_pairs: empty trees and argument order")
 {
     std::mt19937 gen(4002);
