@@ -116,3 +116,52 @@ TEST_CASE("disjoint ellipsoids give a single batch")
     CHECK(batches.size() == 1);
     CHECK(batches[0].size() == 20);
 }
+
+TEST_CASE("pick_batches works for every leaf type and does not depend on the node family")
+{
+    std::mt19937 gen(5003);
+    auto check_valid = [&]( const auto& T, const std::vector<std::vector<int>>& batches )
+    {
+        std::set<int> seen;
+        for ( const std::vector<int>& batch : batches )
+        {
+            for ( std::size_t aa = 0; aa < batch.size(); ++aa )
+            {
+                seen.insert(batch[aa]);
+                for ( std::size_t bb = aa + 1; bb < batch.size(); ++bb )
+                {
+                    CHECK(!intersects(T.object(batch[aa]), T.object(batch[bb])));
+                }
+            }
+        }
+        CHECK(static_cast<int>(seen.size()) == T.size());
+    };
+
+    std::vector<Ellipsoid> ells = overlapping_family(3, 120, gen);
+    const AABBTree<Ellipsoid>      A(ells);
+    const BallTree<Ellipsoid>      B(ells);
+    const EllipsoidTree<Ellipsoid> E(ells);
+    const std::vector<std::vector<int>> ba = pick_batches(A);
+    check_valid(A, ba);
+    CHECK(pick_batches(B) == ba); // feasibility from exact shapes, order from anchors
+    CHECK(pick_batches(E) == ba);
+
+    std::vector<Simplex> simplices;
+    std::vector<Ball> balls;
+    for ( int ii = 0; ii < 100; ++ii )
+    {
+        const Eigen::VectorXd c = th::randn_vector(2, gen, 1.0);
+        simplices.push_back(Simplex{(0.2 * th::randn_matrix(2, 3, gen)).colwise() + c});
+        balls.push_back(Ball{c, 0.1});
+    }
+    const EllipsoidTree<Simplex> S(simplices);
+    check_valid(S, pick_batches(S));
+    const BallTree<Ball> BB(balls);
+    check_valid(BB, pick_batches(BB));
+    Eigen::MatrixXd X = th::randn_matrix(2, 50, gen);
+    X.col(1) = X.col(0); // two coincident points must land in different batches
+    const AABBTree P(X);
+    const std::vector<std::vector<int>> bp = pick_batches(P);
+    check_valid(P, bp);
+    CHECK(bp.size() == 2);
+}

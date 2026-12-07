@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "doctest/doctest.h"
 #include "ellipsoid_tree/box_forest.hpp"
+#include "ellipsoid_tree/object_tree.hpp"
 #include "test_helpers.hpp"
 
 #include <algorithm>
@@ -174,4 +175,50 @@ TEST_CASE("forest_query: matches brute force, sorted unique")
     empty_forest.lo.resize(2, 0);
     empty_forest.hi.resize(2, 0);
     CHECK(forest_query(empty_tree, empty_forest).empty());
+}
+
+TEST_CASE("tree_cut and forest_query work for ball and ellipsoid trees")
+{
+    std::mt19937 gen(4242);
+    std::vector<Ellipsoid> ells;
+    for ( double x : {0.0, 50.0} )
+    {
+        for ( int ii = 0; ii < 40; ++ii )
+        {
+            Eigen::VectorXd mu = th::randn_vector(2, gen, 1.0);
+            mu(0) += x;
+            ells.push_back(Ellipsoid{mu, 0.01 * th::random_spd(2, gen, 0.3, 3.0)});
+        }
+    }
+    auto check = [&]( const auto& T )
+    {
+        for ( int k : {1, 2, 9} )
+        {
+            const BoxForest f = tree_cut(T.bvh(), k);
+            CHECK(f.count() <= k);
+            for ( int ii = 0; ii < T.size(); ++ii )
+            {
+                const AABB bb = bounding_box(T.object(ii));
+                bool covered = false;
+                for ( int jj = 0; jj < f.count() && !covered; ++jj )
+                {
+                    covered = box_contains(f.lo.col(jj), f.hi.col(jj), bb.lo, bb.hi);
+                }
+                CHECK(covered);
+            }
+        }
+        // The two far-apart clusters separate by k = 9
+        const BoxForest f9 = tree_cut(T.bvh(), 9);
+        for ( int jj = 0; jj < f9.count(); ++jj )
+        {
+            CHECK(f9.hi(0, jj) - f9.lo(0, jj) < 25.0);
+        }
+        BoxForest left{Eigen::Vector2d(-5.0, -5.0), Eigen::Vector2d(5.0, 5.0)};
+        const std::vector<int> got = forest_query(T.bvh(), left);
+        CHECK(got.size() == 40u);
+        CHECK(got.back() == 39);
+    };
+    check(AABBTree<Ellipsoid>(ells));
+    check(BallTree<Ellipsoid>(ells));
+    check(EllipsoidTree<Ellipsoid>(ells));
 }

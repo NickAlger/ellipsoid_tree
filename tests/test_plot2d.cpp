@@ -139,6 +139,44 @@ TEST_CASE("draw_tree renders objects and the AABB hierarchy")
     CHECK_THROWS_AS(draw_tree(fig3, T3), std::invalid_argument);
 }
 
+TEST_CASE("draw_tree renders ball and ellipsoid node volumes")
+{
+    std::mt19937 gen(8004);
+    std::vector<AABB> objs(16);
+    for ( int ii = 0; ii < 16; ++ii )
+    {
+        const Eigen::VectorXd c = th::randn_vector(2, gen);
+        objs[ii] = AABB{c, c + Eigen::Vector2d(0.1, 0.2)};
+    }
+    // Ball nodes: 15 internal circles (ellipse elements) + 16 object rects (+ 3 frame rects)
+    {
+        Plot2D fig;
+        draw_tree(fig, BallTree<AABB>(objs));
+        const std::string svg = fig.to_svg();
+        CHECK(count_occurrences(svg, "<ellipse") == 15);
+        CHECK(count_occurrences(svg, "<rect") == 16 + 3);
+    }
+    // Ellipsoid nodes, with leaf volumes and node AABBs too
+    {
+        Plot2D fig;
+        DrawTreeOptions opts;
+        opts.leaf_volumes = true;
+        opts.node_boxes   = true;
+        draw_tree(fig, EllipsoidTree<AABB>(objs), opts);
+        const std::string svg = fig.to_svg();
+        CHECK(count_occurrences(svg, "<ellipse") == 31);
+        CHECK(count_occurrences(svg, "<rect") == 16 + 15 + 3);
+    }
+    // Point leaves draw as markers
+    {
+        Plot2D fig;
+        DrawTreeOptions opts;
+        opts.node_volumes = false;
+        draw_tree(fig, AABBTree(Eigen::MatrixXd(th::randn_matrix(2, 9, gen))), opts);
+        CHECK(count_occurrences(fig.to_svg(), "<circle") == 9);
+    }
+}
+
 TEST_CASE("draw_kdtree renders markers and the expected splitting lines")
 {
     // n = 7, block_size = 1: internal splits at the root and both halves -> 3 lines
