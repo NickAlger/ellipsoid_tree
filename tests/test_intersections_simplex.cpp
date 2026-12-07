@@ -359,3 +359,43 @@ TEST_CASE("segment-simplex: interval method against sampled distances")
     Segment skew{Eigen::Vector3d(0.3, -1.0, 0.5), Eigen::Vector3d(0.3, 2.0, 0.5)};
     CHECK(!intersects(skew, S));
 }
+
+TEST_CASE("closest_point_in_box brackets the minimum; box-ellipsoid is sound for thin ellipsoids")
+{
+    std::mt19937 gen(1006);
+    for ( int rep = 0; rep < 240; ++rep )
+    {
+        const int d = 2 + (rep % 5); // 2..6: exact face enumeration up to 4, coordinate descent above
+        Eigen::VectorXd c = th::randn_vector(d, gen);
+        Eigen::VectorXd w = th::randn_vector(d, gen).cwiseAbs() + Eigen::VectorXd::Constant(d, 0.05);
+        const AABB B{c - w, c + w};
+        // Very thin ellipsoids: eigenvalues spread over up to seven orders of magnitude
+        const Eigen::MatrixXd Sigma = th::random_spd(d, gen, 1e-7, 1.0);
+        const Ellipsoid E{th::randn_vector(d, gen, 1.2), Sigma};
+        const Eigen::MatrixXd M = Sigma.inverse();
+
+        const ClosestPointResult res = closest_point_in_box(E.mu, B, M);
+        CHECK(res.lower_bound <= res.distance_squared);
+        CHECK((res.point.array() >= B.lo.array() - 1e-12).all());
+        CHECK((res.point.array() <= B.hi.array() + 1e-12).all());
+
+        // Sound: any sampled point of the ellipsoid inside the box forces "intersects"
+        const Eigen::MatrixXd L = th::matrix_sqrt_spd(Sigma);
+        bool witness = false;
+        for ( int ss = 0; ss < 400 && !witness; ++ss )
+        {
+            Eigen::VectorXd u = th::randn_vector(d, gen);
+            u *= std::pow(std::uniform_real_distribution<double>(0.0, 1.0)(gen), 1.0 / d) / u.norm();
+            const Eigen::VectorXd x = E.mu + L * u;
+            witness = (B.lo.array() <= x.array()).all() && (x.array() <= B.hi.array()).all();
+            if ( witness )
+            {
+                CHECK(res.lower_bound <= (x - E.mu).dot(M * (x - E.mu)) * (1.0 + 1e-9) + 1e-12);
+            }
+        }
+        if ( witness )
+        {
+            CHECK(intersects(B, E));
+        }
+    }
+}

@@ -57,8 +57,9 @@ namespace ellipsoid_tree {
 /// Result of a closest-point query: the closest point and its squared distance.
 struct ClosestPointResult
 {
-    Eigen::VectorXd point; ///< The closest point found.
-    double          distance_squared; ///< Squared distance from the query point to that closest point.
+    Eigen::VectorXd point;            ///< The closest point found.
+    double          distance_squared; ///< Squared distance to that point: an achieved value, an upper bound on the minimum.
+    double          lower_bound;      ///< Certified lower bound on the minimum (equal to distance_squared for exact solves).
 };
 
 /// Closest point to p in the solid simplex conv(V), in the metric
@@ -165,7 +166,8 @@ closest_point_in_simplex( const Eigen::Ref<const Eigen::VectorXd>& p,
     // best_dsq suffers big-minus-big cancellation (~1e-16 absolute noise),
     // which would swamp tiny distances; the direct form is accurate near zero.
     Eigen::VectorXd y = point - p;
-    return ClosestPointResult{point, y.dot(M * y)};
+    const double dsq = y.dot(M * y);
+    return ClosestPointResult{point, dsq, dsq};
 }
 
 /// Euclidean special case (M = I).
@@ -185,6 +187,9 @@ struct BoxClosestPointOptions
     ///< Early exit: return once distance_squared <= stop_below. The reported
     ///< distance is always an achieved (upper-bound) value, so early "close
     ///< enough" verdicts are certificates.
+    double stop_above = std::numeric_limits<double>::infinity();
+    ///< Early exit: return once lower_bound > stop_above (a certificate that
+    ///< the minimum exceeds it).
 };
 
 /// Closest point to p in the box, Euclidean metric: clamping, exact.
@@ -194,7 +199,8 @@ closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
                       const Eigen::Ref<const Eigen::VectorXd>& hi )
 {
     Eigen::VectorXd x = p.cwiseMax(lo).cwiseMin(hi);
-    return ClosestPointResult{x, (x - p).squaredNorm()};
+    const double dsq = (x - p).squaredNorm();
+    return ClosestPointResult{x, dsq, dsq};
 }
 
 /// Closest point to p in the box, Euclidean metric: clamping, exact.
@@ -204,11 +210,104 @@ closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p, const AABB& B 
     return closest_point_in_box(p, B.lo, B.hi);
 }
 
+namespace detail {
+
+// Exact minimizer of (x - p)^T M (x - p) over the box, for small dimension:
+// the minimizer is the unconstrained minimizer on the affine hull of the
+// face whose relative interior contains it, so enumerating the 3^d faces
+// (each coordinate free, at lo, or at hi) and keeping the best feasible
+// face minimizer finds it. Cost: 3^d solves of size <= d.
+inline ClosestPointResult
+closest_point_in_box_by_faces( const Eigen::Ref<const Eigen::VectorXd>& p,
+                               const Eigen::Ref<const Eigen::VectorXd>& lo,
+                               const Eigen::Ref<const Eigen::VectorXd>& hi,
+                               const Eigen::Ref<const Eigen::MatrixXd>& M )
+{
+    const int d = static_cast<int>(p.size());
+    int num_faces = 1;
+    for ( int kk = 0; kk < d; ++kk )
+    {
+        num_faces *= 3;
+    }
+    Eigen::VectorXd best_x = p.cwiseMax(lo).cwiseMin(hi);
+    Eigen::VectorXd y      = best_x - p;
+    double          best_f = y.dot(M * y);
+
+    std::vector<int> free_idx;
+    free_idx.reserve(d);
+    Eigen::VectorXd x(d);
+    for ( int code = 0; code < num_faces; ++code )
+    {
+        free_idx.clear();
+        int c = code;
+        for ( int kk = 0; kk < d; ++kk, c /= 3 )
+        {
+            const int state = c % 3; // 0: free, 1: at lo, 2: at hi
+            if ( state == 0 )
+            {
+                free_idx.push_back(kk);
+                x(kk) = p(kk);
+            }
+            else
+            {
+                x(kk) = (state == 1) ? lo(kk) : hi(kk);
+            }
+        }
+        const int nf = static_cast<int>(free_idx.size());
+        if ( nf > 0 )
+        {
+            // Minimize over the free coordinates: M_FF y_F = -M_FB y_B, y = x - p.
+            Eigen::MatrixXd MFF(nf, nf);
+            Eigen::VectorXd rhs = Eigen::VectorXd::Zero(nf);
+            for ( int ii = 0; ii < nf; ++ii )
+            {
+                for ( int jj = 0; jj < nf; ++jj )
+                {
+                    MFF(ii, jj) = M(free_idx[ii], free_idx[jj]);
+                }
+                for ( int kk = 0; kk < d; ++kk )
+                {
+                    rhs(ii) -= M(free_idx[ii], kk) * (x(kk) - p(kk)); // free coords contribute 0 here
+                }
+            }
+            const Eigen::VectorXd yF = MFF.ldlt().solve(rhs);
+            bool feasible = true;
+            for ( int ii = 0; ii < nf; ++ii )
+            {
+                const int kk = free_idx[ii];
+                x(kk) = p(kk) + yF(ii);
+                feasible = feasible && (lo(kk) <= x(kk)) && (x(kk) <= hi(kk));
+            }
+            if ( !feasible )
+            {
+                continue; // lands outside this face; another face covers the optimum
+            }
+        }
+        y = x - p;
+        const double f = y.dot(M * y);
+        if ( f < best_f )
+        {
+            best_f = f;
+            best_x = x;
+        }
+    }
+    best_f = std::max(best_f, 0.0);
+    return ClosestPointResult{best_x, best_f, best_f};
+}
+
+} // end namespace detail
+
 /// Closest point to p in the box [lo, hi], in the metric ||y||_M^2 = y^T M y
-/// with M symmetric positive definite. Projected cyclic coordinate descent,
-/// which converges to the unique minimizer for box constraints; the returned
-/// distance_squared is an achieved value (an upper bound on the true minimum
-/// that converges to it).
+/// with M symmetric positive definite.
+///
+/// Projected cyclic coordinate descent, which converges to the unique
+/// minimizer for box constraints. distance_squared is an achieved value (an
+/// upper bound on the minimum) and lower_bound a certified Frank-Wolfe lower
+/// bound, so the pair brackets the minimum even when the descent stalls
+/// (ill-conditioned M). The solve stops as soon as the bracket answers the
+/// caller's thresholds (stop_below / stop_above); if it ends undecided and
+/// the dimension is at most 4, the exact minimum is found by enumerating
+/// the 3^d faces of the box.
 inline ClosestPointResult
 closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
                       const Eigen::Ref<const Eigen::VectorXd>& lo,
@@ -222,11 +321,24 @@ closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
     Eigen::VectorXd r = M * (x - p);                 // half-gradient
     double          f = (x - p).dot(r);
 
+    // By convexity f(y) >= f(x) + 2 r^T (y - x) for every y in the box; the
+    // minimum of the right side over the box is a certified lower bound.
+    auto frank_wolfe_bound = [&]()
+    {
+        double acc = f;
+        for ( int kk = 0; kk < dim; ++kk )
+        {
+            acc += 2.0 * std::min(r(kk) * (lo(kk) - x(kk)), r(kk) * (hi(kk) - x(kk)));
+        }
+        return acc;
+    };
+    double lower = frank_wolfe_bound();
+
     const double step_scale = 1.0 + (hi - lo).cwiseAbs().maxCoeff();
 
     for ( int sweep = 0; sweep < opts.max_sweeps; ++sweep )
     {
-        if ( f <= opts.stop_below )
+        if ( f <= opts.stop_below || lower > opts.stop_above )
         {
             break;
         }
@@ -252,13 +364,22 @@ closest_point_in_box( const Eigen::Ref<const Eigen::VectorXd>& p,
 
         r = M * (x - p); // refresh to prevent incremental drift
         f = (x - p).dot(r);
+        lower = std::max(lower, frank_wolfe_bound());
 
         if ( max_step <= opts.tol * step_scale )
         {
             break;
         }
     }
-    return ClosestPointResult{x, std::max(f, 0.0)};
+    f = std::max(f, 0.0);
+    lower = std::min(std::max(lower, 0.0), f);
+    const bool decided = (f <= opts.stop_below) || (lower > opts.stop_above)
+                         || (f - lower <= 1e-10 * (1.0 + f));
+    if ( !decided && dim <= 4 )
+    {
+        return detail::closest_point_in_box_by_faces(p, lo, hi, M);
+    }
+    return ClosestPointResult{x, f, lower};
 }
 
 /// Closest point to p in the box, in the metric ||y||_M^2 = y^T M y; see the (lo, hi) overload.
@@ -454,8 +575,11 @@ inline bool kernel( const AABBRef& A, const BallRef& B )
     return (closest - B.c).squaredNorm() <= B.r * B.r;
 }
 
-// Closest point to mu in the box under the Sigma^{-1} metric, by projected
-// coordinate descent, vs 1; bounding-box reject first.
+// Closest point to mu in the box under the Sigma^{-1} metric vs 1;
+// bounding-box reject first. The solve brackets the minimum, and "disjoint"
+// is reported only when its certified lower bound exceeds 1, so the test
+// stays sound for thin ellipsoids (an undecided bracket is resolved exactly
+// for d <= 4, and counts as touching above).
 inline bool kernel( const AABBRef& A, const EllipsoidRef& E )
 {
     Eigen::VectorXd w = ellipsoid_half_widths(E);
@@ -467,7 +591,9 @@ inline bool kernel( const AABBRef& A, const EllipsoidRef& E )
     }
     BoxClosestPointOptions opts;
     opts.stop_below = 1.0;
-    return closest_point_in_box(E.mu, A.lo, A.hi, ellipsoid_sigma_inverse(E), opts).distance_squared <= 1.0;
+    opts.stop_above = 1.0;
+    const ClosestPointResult res = closest_point_in_box(E.mu, A.lo, A.hi, ellipsoid_sigma_inverse(E), opts);
+    return res.distance_squared <= 1.0 || !(res.lower_bound > 1.0);
 }
 
 // Box and simplex intersect iff exists alpha >= 0, sum(alpha) = 1, with

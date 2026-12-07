@@ -231,17 +231,20 @@ public:
         }
     }
 
+    // One call site for fn either way (halves template instantiations downstream).
     template <class Fn>
     auto with_leaf_ref( int e, Fn&& fn ) const
     {
-        if ( precomputed_ )
+        const int d = dim();
+        EllipsoidEigen ee;
+        if ( !precomputed_ )
         {
-            const int d = dim();
-            Eigen::Map<const Eigen::MatrixXd> Q(Q_.col(e).data(), d, d);
-            return fn(EllipsoidRef{objects_[e].mu, Q, lambda_.col(e)});
+            ee = ellipsoid_eigen(objects_[e]);
         }
-        const EllipsoidEigen ee = ellipsoid_eigen(objects_[e]);
-        return fn(ee.ref());
+        const EllipsoidRef r = precomputed_
+            ? EllipsoidRef{objects_[e].mu, Eigen::Map<const Eigen::MatrixXd>(Q_.col(e).data(), d, d), lambda_.col(e)}
+            : ee.ref();
+        return fn(r);
     }
 
 private:
@@ -306,11 +309,7 @@ public:
     template <class Fn>
     auto with_leaf_ref( int e, Fn&& fn ) const
     {
-        if ( precomputed_ )
-        {
-            return fn(SimplexRef{objects_[e].V, &A_[e], &b_[e]});
-        }
-        return fn(SimplexRef{objects_[e].V, nullptr, nullptr});
+        return fn(SimplexRef{objects_[e].V, precomputed_ ? &A_[e] : nullptr, precomputed_ ? &b_[e] : nullptr});
     }
 
 private:
