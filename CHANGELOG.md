@@ -47,8 +47,46 @@ table below and the design in `dev/DESIGN_bvh_families.md`.
   typed objects or a `from_points` / `from_boxes` / `from_balls` /
   `from_ellipsoids` / `from_mesh` constructor; build options are keyword
   arguments; `et.EllipsoidTree[et.Simplex]` names the compiled class.
+- `QueryOrder` (`automatic`, `spatial`, `as_given`) for batch queries: a
+  trailing argument of `collisions_batch` / `point_collisions_batch` and
+  `DistanceOptions::order`. Spatial order runs queries along a Morton curve
+  of their centers for cache reuse; results keep the input order.
+  `automatic` (default) reorders batches of at least 1024 queries.
+- `num_threads` on `collision_pairs` and `self_collision_pairs` (also in
+  Python); pair queries now run in parallel (default: all cores).
+- `dev/perf/`: benchmark harness, profiling tools and prototypes behind the
+  performance review (`dev/PERFORMANCE_REVIEW.html`).
+
+### Performance
+Items from the performance review; results are unchanged up to rounding
+except where noted.
+- Tree build partitions with `nth_element` instead of sorting (same trees);
+  `geometric_sort` likewise. AABB-tree builds about 2x faster at 1e6.
+- In 1D, Ball and Ellipsoid node volumes are the node interval (no fitting).
+- Ellipsoid nodes prune with one evaluation of the Gilitschenski–Hanebeck
+  function K(s0), a proof of disjointness costing one small Cholesky solve
+  (prunes 99-100% of what the exact test does). The exact test uses it as an
+  early exit, computes the eigenpairs in closed form for d = 2, 3, and
+  minimizes K by safeguarded Newton.
+- Distance searches: allocation-free node bounds; leaves ranked with the
+  intersection kernel first; GJK stops once it proves a leaf beyond the
+  current threshold; ties at the threshold pruned by the smallest index
+  under each node (`BVH::min_external_index`), which makes distance-0
+  queries over overlapping objects cheap.
+- GJK keeps its simplex in place (one allocation set per call) with an
+  in-place Cholesky for the affine subproblem.
+- `closest_point_in_simplex` uses Wolfe's minimum-norm-point algorithm on the
+  Gram matrix instead of enumerating all 2^K faces (enumeration remains as
+  a fallback).
+- Combined, on the review benchmarks (single thread unless noted): range
+  queries over 1e5 ellipsoids 2.2x (AABB nodes) and 7.3x (ellipsoid nodes);
+  closest object to an ellipsoid query 42x; closest point on a 3D mesh 4.5x;
+  point location in a 1e6-cell mesh 2.2x; self pairs of 3e5 ellipsoids 5.8x
+  on 2 threads.
 
 ### Changed
+- `self_collision_pairs` and `collision_pairs` return pairs in an order that
+  may vary with the thread count (it was already unspecified).
 - Tree queries return exactly the brute-force result over `intersects`:
   every cell is one kernel shared by `intersects` and the trees, and pruning
   volumes are padded by `relative_padding * (||center||_inf + size)`, so

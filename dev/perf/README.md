@@ -30,15 +30,34 @@ Nothing here is compiled by the main CMake build or tested by CI.
    still worth it for small eigensolves (4–5×) and for traversal inner loops
    (1.05–1.6×).
 
-Proposed order (see the review's plan section):
+## Status
 
-- **Phase 1** (quick wins): B1, B5, C3, E2, D2, E1, C2, D1.
-- **Phase 2** (flat, allocation-free core): A2, then targeted A1, plus E4, E5,
-  C4 and E3.
-- **Phase 3:** C1 leaf buckets and layout, B2, B3/B4 fits, B6 re-measure.
+| Item | State |
+|---|---|
+| Phase 1: B1, B5, C3, E1, E2, D2, C2, D1 | Done (commits 33a5dfc to f178782) |
+| Phase 2: E3, E4, E5, C4 | Done (commits e9d1473 to 89ee5b5) |
+| A2 flat leaf storage | On branch `a2-flat-leaves`, not merged: 0–10% faster queries, but memory up 12% (ellipsoids) to 46% (simplices) while the objects are kept too. Waiting on the `keep_objects` decision. |
+| A1 compile-time dimension | Not planned (the user's call: compile cost, and doubts about the large-array regime). C4 uses fixed-size types only inside the ellipsoid kernel. |
+| Phase 3: C1, B2, B3/B4, B6 | Undecided |
 
-No library code has been changed yet; everything here is measurement and
-prototypes.
+Measured with the `bench` binaries, 3D, single thread unless noted
+(original → now):
+
+| Benchmark | Original | Now |
+|---|---|---|
+| Point location, 10⁶-cell mesh | 5.93 µs | 2.75 µs |
+| Closest point on a mesh, 10⁵ | 38.3 µs | 8.5 µs |
+| Closest ellipsoid to a point, 10⁵ | 28.1 µs | 6.6 µs |
+| Closest ellipsoid to an ellipsoid, 10⁵ | 1467 µs | 34.5 µs |
+| Range query, AABB nodes, 10⁵ ellipsoids | 130 µs | 60 µs |
+| Range query, Ellipsoid nodes, 10⁵ | 250 µs | 34 µs |
+| Self pairs, 3·10⁵ ellipsoids, 2 threads | 11.2 s | 1.9 s |
+| AABB build, 10⁶ points | 2.9 s | 1.3 s |
+| 10-NN, 10⁶ points | 30 µs | 19 µs |
+
+k-NN is still far from the `KDTree` (about 4 µs): the leaf distance for
+points still builds witness vectors, and the tree has one point per leaf
+(C1 leaf buckets would help most there).
 
 ## Where each item lives in the library
 
