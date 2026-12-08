@@ -440,6 +440,7 @@ private:
         start_(0) = 0;
         stop_(0)  = num_leaves_;
         int next = 1;
+        Eigen::VectorXd kmin(dim_), kmax(dim_);
         for ( int node = 0; node < num_nodes_; ++node )
         {
             const int s0 = start_(node);
@@ -449,8 +450,8 @@ private:
                 i2e_(node) = perm_[s0];
                 continue;
             }
-            Eigen::VectorXd kmin = keys.col(perm_[s0]);
-            Eigen::VectorXd kmax = kmin;
+            kmin = keys.col(perm_[s0]);
+            kmax = kmin;
             for ( int ii = s0 + 1; ii < s1; ++ii )
             {
                 kmin = kmin.cwiseMin(keys.col(perm_[ii]));
@@ -461,14 +462,16 @@ private:
             {
                 (kmax - kmin).maxCoeff(&axis);
             }
-            std::sort(perm_.begin() + s0, perm_.begin() + s1,
-                      [&]( int aa, int bb )
-                      {
-                          const double ka = keys(axis, aa);
-                          const double kb = keys(axis, bb);
-                          return (ka < kb) || (ka == kb && aa < bb); // index tie-break: deterministic
-                      });
+            // Partition, not sort: the (key, index) order is a strict total
+            // order, so the set on each side of mid is unique. O(N log N) total.
             const int mid = s0 + detail::heap_left_size(s1 - s0);
+            std::nth_element(perm_.begin() + s0, perm_.begin() + mid, perm_.begin() + s1,
+                             [&]( int aa, int bb )
+                             {
+                                 const double ka = keys(axis, aa);
+                                 const double kb = keys(axis, bb);
+                                 return (ka < kb) || (ka == kb && aa < bb); // index tie-break: deterministic
+                             });
             start_(next) = s0;  stop_(next) = mid;  ++next;
             start_(next) = mid; stop_(next) = s1;   ++next;
         }

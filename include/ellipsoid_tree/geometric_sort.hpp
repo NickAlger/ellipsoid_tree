@@ -5,8 +5,8 @@
 /// @file
 /// @brief Axis-alternating geometric ordering of a point cloud (kd-tree ordering).
 ///
-/// Recursively sort by one coordinate axis, split at the median, and recurse
-/// on each half with the next axis. Nearby points end up nearby in the
+/// Recursively split at the median of one coordinate axis (larger values first)
+/// and recurse on each half with the next axis. Nearby points end up nearby in the
 /// ordering, which improves cache behavior of downstream sweeps.
 
 #include <algorithm>
@@ -29,10 +29,15 @@ inline void geometric_sort_helper( int                                      star
     if ( num_pts_local >= 2 )
     {
         const int axis = depth % static_cast<int>(points.rows());
-        std::sort(sort_inds.begin() + start, sort_inds.begin() + stop,
-                  [&](int ii, int jj) { return points(axis, ii) > points(axis, jj); });
-
-        const int mid = start + (num_pts_local / 2);
+        const int mid  = start + (num_pts_local / 2);
+        // Partition at the median (descending, index tie-break); each half is
+        // ordered by the recursion, so a full sort per level is unnecessary.
+        std::nth_element(sort_inds.begin() + start, sort_inds.begin() + mid, sort_inds.begin() + stop,
+                         [&](int ii, int jj)
+                         {
+                             const double a = points(axis, ii), b = points(axis, jj);
+                             return a > b || (a == b && ii < jj);
+                         });
         geometric_sort_helper(start, mid,  depth + 1, points, sort_inds);
         geometric_sort_helper(mid,   stop, depth + 1, points, sort_inds);
     }
