@@ -25,6 +25,7 @@
 #include "ellipsoid_tree/intersections.hpp"
 #include "ellipsoid_tree/bvh.hpp"
 #include "ellipsoid_tree/detail/bounding_geometry.hpp"
+#include "ellipsoid_tree/detail/query_order.hpp"
 
 namespace ellipsoid_tree {
 
@@ -38,6 +39,7 @@ struct DistanceOptions
     int    max_iterations = 200;  ///< Iteration cap; the certified bracket is reported either way.
     bool   polish         = true; ///< Newton pass on the final witness pair (curved objects).
     int    num_threads    = 0;    ///< Batch tree queries only; 0 = all hardware threads.
+    QueryOrder order      = QueryOrder::automatic; ///< Batch tree queries only: processing order (speed only).
 };
 
 /// Distance between two objects and a pair of points realizing it.

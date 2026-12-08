@@ -481,14 +481,17 @@ public:
 
     /// collisions() for many queries, in parallel.
     template <class Query>
-    std::vector<std::vector<int>> collisions_batch( const std::vector<Query>& queries, int num_threads = 0 ) const
+    std::vector<std::vector<int>> collisions_batch( const std::vector<Query>& queries, int num_threads = 0,
+                                                    QueryOrder order = QueryOrder::automatic ) const
     {
         std::vector<std::vector<int>> out(queries.size());
+        const std::vector<int> perm = detail::batch_order(queries, order);
         detail::parallel_for(0, static_cast<std::ptrdiff_t>(queries.size()),
                              [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
                              {
-                                 for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+                                 for ( std::ptrdiff_t jj = aa; jj < bb; ++jj )
                                  {
+                                     const std::ptrdiff_t ii = perm.empty() ? jj : perm[jj];
                                      out[ii] = collisions(queries[ii]);
                                  }
                              }, num_threads);
@@ -497,14 +500,17 @@ public:
 
     /// collisions() for points given as matrix columns, in parallel.
     std::vector<std::vector<int>> point_collisions_batch( const Eigen::Ref<const Eigen::MatrixXd>& points,
-                                                          int num_threads = 0 ) const
+                                                          int num_threads = 0,
+                                                          QueryOrder order = QueryOrder::automatic ) const
     {
         std::vector<std::vector<int>> out(points.cols());
+        const std::vector<int> perm = detail::batch_order_points(points, order);
         detail::parallel_for(0, static_cast<std::ptrdiff_t>(points.cols()),
                              [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
                              {
-                                 for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+                                 for ( std::ptrdiff_t jj = aa; jj < bb; ++jj )
                                  {
+                                     const std::ptrdiff_t ii = perm.empty() ? jj : perm[jj];
                                      out[ii] = collisions(Point{points.col(ii)});
                                  }
                              }, num_threads);
@@ -580,7 +586,8 @@ public:
     std::vector<ObjectDistance> closest_batch( const std::vector<Query>& queries,
                                                const DistanceOptions& opts = DistanceOptions() ) const
     {
-        return batch(queries.size(), opts, [&]( std::size_t ii ) { return closest(queries[ii], opts); });
+        return batch(queries.size(), opts, detail::batch_order(queries, opts.order),
+                     [&]( std::size_t ii ) { return closest(queries[ii], opts); });
     }
 
     /// farthest() for many queries, in parallel (opts.num_threads).
@@ -588,14 +595,15 @@ public:
     std::vector<ObjectDistance> farthest_batch( const std::vector<Query>& queries,
                                                 const DistanceOptions& opts = DistanceOptions() ) const
     {
-        return batch(queries.size(), opts, [&]( std::size_t ii ) { return farthest(queries[ii], opts); });
+        return batch(queries.size(), opts, detail::batch_order(queries, opts.order),
+                     [&]( std::size_t ii ) { return farthest(queries[ii], opts); });
     }
 
     /// closest() for points given as matrix columns, in parallel.
     std::vector<ObjectDistance> point_closest_batch( const Eigen::Ref<const Eigen::MatrixXd>& points,
                                                      const DistanceOptions& opts = DistanceOptions() ) const
     {
-        return batch(static_cast<std::size_t>(points.cols()), opts,
+        return batch(static_cast<std::size_t>(points.cols()), opts, detail::batch_order_points(points, opts.order),
                      [&]( std::size_t ii ) { return closest(Point{points.col(static_cast<Eigen::Index>(ii))}, opts); });
     }
 
@@ -603,7 +611,7 @@ public:
     std::vector<ObjectDistance> point_farthest_batch( const Eigen::Ref<const Eigen::MatrixXd>& points,
                                                       const DistanceOptions& opts = DistanceOptions() ) const
     {
-        return batch(static_cast<std::size_t>(points.cols()), opts,
+        return batch(static_cast<std::size_t>(points.cols()), opts, detail::batch_order_points(points, opts.order),
                      [&]( std::size_t ii ) { return farthest(Point{points.col(static_cast<Eigen::Index>(ii))}, opts); });
     }
 
@@ -705,13 +713,15 @@ private:
     }
 
     template <class Fn>
-    static std::vector<ObjectDistance> batch( std::size_t n, const DistanceOptions& opts, Fn&& fn )
+    static std::vector<ObjectDistance> batch( std::size_t n, const DistanceOptions& opts,
+                                              const std::vector<int>& perm, Fn&& fn )
     {
         std::vector<ObjectDistance> out(n);
         detail::parallel_for(0, static_cast<std::ptrdiff_t>(n), [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
         {
-            for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+            for ( std::ptrdiff_t jj = aa; jj < bb; ++jj )
             {
+                const std::ptrdiff_t ii = perm.empty() ? jj : perm[jj];
                 out[ii] = fn(static_cast<std::size_t>(ii));
             }
         }, opts.num_threads);

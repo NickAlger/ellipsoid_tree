@@ -121,3 +121,69 @@ TEST_CASE("pair queries return the same pairs for any thread count")
         }
     }
 }
+
+TEST_CASE("batch queries return the same results in any processing order")
+{
+    std::mt19937 gen(7303);
+    for ( int d : {1, 2, 3} )
+    {
+        const std::vector<Ellipsoid> objs = random_objects<Ellipsoid>(d, 300, gen);
+        const BallTree<Ellipsoid> T(objs);
+        const std::vector<Ellipsoid> qs = random_objects<Ellipsoid>(d, 1500, gen); // above the automatic threshold
+        Eigen::MatrixXd P(d, 1500);
+        for ( int jj = 0; jj < P.cols(); ++jj )
+        {
+            P.col(jj) = th::randn_vector(d, gen, 1.5);
+        }
+        for ( QueryOrder order : {QueryOrder::automatic, QueryOrder::spatial} )
+        {
+            CHECK(T.collisions_batch(qs, 0, order) == T.collisions_batch(qs, 1, QueryOrder::as_given));
+            CHECK(T.point_collisions_batch(P, 0, order) == T.point_collisions_batch(P, 1, QueryOrder::as_given));
+            DistanceOptions a, b;
+            a.order = order;
+            b.order = QueryOrder::as_given;
+            b.num_threads = 1;
+            const std::vector<ObjectDistance> ra = T.point_closest_batch(P, a), rb = T.point_closest_batch(P, b);
+            REQUIRE(ra.size() == rb.size());
+            for ( std::size_t jj = 0; jj < ra.size(); ++jj )
+            {
+                CHECK(ra[jj].index == rb[jj].index);
+                CHECK(ra[jj].distance == rb[jj].distance);
+            }
+            const std::vector<ObjectDistance> fa = T.closest_batch(qs, a), fb = T.closest_batch(qs, b);
+            for ( std::size_t jj = 0; jj < fa.size(); ++jj )
+            {
+                CHECK(fa[jj].index == fb[jj].index);
+                CHECK(fa[jj].distance == fb[jj].distance);
+            }
+        }
+    }
+}
+
+TEST_CASE("Morton order is a permutation and groups nearby points")
+{
+    std::mt19937 gen(7304);
+    Eigen::MatrixXd P(2, 4096);
+    for ( int jj = 0; jj < P.cols(); ++jj )
+    {
+        P.col(jj) = th::randn_vector(2, gen);
+    }
+    const std::vector<int> perm = detail::morton_order(P);
+    std::vector<int> sorted = perm;
+    std::sort(sorted.begin(), sorted.end());
+    for ( int jj = 0; jj < P.cols(); ++jj )
+    {
+        CHECK(sorted[jj] == jj);
+    }
+    // Consecutive points in Morton order are much closer than in random order.
+    double step_morton = 0.0, step_given = 0.0;
+    for ( int jj = 0; jj + 1 < P.cols(); ++jj )
+    {
+        step_morton += (P.col(perm[jj + 1]) - P.col(perm[jj])).norm();
+        step_given  += (P.col(jj + 1) - P.col(jj)).norm();
+    }
+    CHECK(step_morton < 0.2 * step_given);
+    // Non-finite coordinates do not break the order.
+    P(0, 5) = std::numeric_limits<double>::infinity();
+    CHECK(detail::morton_order(P).size() == static_cast<std::size_t>(P.cols()));
+}
