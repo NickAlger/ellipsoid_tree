@@ -101,9 +101,10 @@ for _family in (AABBTree, BallTree, EllipsoidTree):
 del _family, _cls
 
 
-def collision_pairs(a, b):
-    """Every intersecting pair (i, j) between the objects of trees a and b (any tree types)."""
-    return a._collision_pairs(b)
+def collision_pairs(a, b, num_threads=0):
+    """Every intersecting pair (i, j) between the objects of trees a and b (any tree types),
+    in unspecified order. num_threads=0 uses all cores."""
+    return a._collision_pairs(b, num_threads=num_threads)
 
 
 def closest_pair(a, b, **options):

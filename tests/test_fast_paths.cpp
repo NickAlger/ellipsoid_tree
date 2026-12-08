@@ -96,3 +96,28 @@ TEST_CASE("distance 0 ties resolve to the smallest indices (kernel-first ranking
         check_zero_distance_ties<Ellipsoid>(objs, gen);
     }
 }
+
+TEST_CASE("pair queries return the same pairs for any thread count")
+{
+    std::mt19937 gen(7302);
+    for ( int d : {2, 3} )
+    {
+        const std::vector<Ellipsoid> objs = random_objects<Ellipsoid>(d, 400, gen);
+        const std::vector<Simplex>   other = random_objects<Simplex>(d, 300, gen);
+        const EllipsoidTree<Ellipsoid> T(objs);
+        const AABBTree<Simplex>        S(other);
+        const auto self1 = as_set(T.self_collision_pairs(1));
+        const auto ab1   = as_set(collision_pairs(T, S, 1));
+        REQUIRE(!self1.empty());
+        REQUIRE(!ab1.empty());
+        for ( int nt : {2, 3, 7, 0} )
+        {
+            const std::vector<std::pair<int, int>> self = T.self_collision_pairs(nt);
+            const std::vector<std::pair<int, int>> ab   = collision_pairs(T, S, nt);
+            CHECK(self.size() == self1.size()); // no duplicates
+            CHECK(as_set(self) == self1);
+            CHECK(ab.size() == ab1.size());
+            CHECK(as_set(ab) == ab1);
+        }
+    }
+}

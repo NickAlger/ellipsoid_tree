@@ -1169,11 +1169,140 @@ inline auto VolumeFamily<Ellipsoid>::with_node_ref( const BVH<Ellipsoid>& T, int
 } // end namespace detail
 
 
-/// Dual-tree simultaneous descent over two hierarchies (of any families):
-/// might_hit(a, b) prunes node pairs; on_leaf_pair(ext_a, ext_b) is called for
-/// surviving leaf pairs and stops everything by returning false. The node with
-/// the larger measure is split first. A far-apart pair of clusters costs a
-/// single node test instead of one traversal per element.
+namespace detail {
+
+// One step of the simultaneous descent: tests (a, b) and either reports a
+// leaf pair or pushes the children of the larger node. For Self (one tree),
+// a diagonal pair (n, n) expands into (L,L), (R,R), (L,R), never (R,L), so
+// each unordered pair of distinct leaves is visited at most once.
+template <bool Self, class VA, class VB, class PairPredicate, class Push, class LeafPair>
+inline bool descend_pair_step( const BVH<VA>& A, const BVH<VB>& B, int a, int b,
+                               PairPredicate& might_hit, Push&& push, LeafPair& on_leaf_pair )
+{
+    if ( Self && a == b )
+    {
+        if ( !A.is_leaf(a) )
+        {
+            push(A.left_child(a),  A.left_child(a));
+            push(A.right_child(a), A.right_child(a));
+            push(A.left_child(a),  A.right_child(a));
+        }
+        return true;
+    }
+    if ( !might_hit(a, b) )
+    {
+        return true;
+    }
+    const bool a_leaf = A.is_leaf(a);
+    const bool b_leaf = B.is_leaf(b);
+    if ( a_leaf && b_leaf )
+    {
+        return on_leaf_pair(A.external_index(a), B.external_index(b));
+    }
+    const double size_a = a_leaf ? -1.0 : A.node_measure(a);
+    const double size_b = b_leaf ? -1.0 : B.node_measure(b);
+    if ( size_a >= size_b )
+    {
+        push(A.left_child(a), b);
+        push(A.right_child(a), b);
+    }
+    else
+    {
+        push(a, B.left_child(b));
+        push(a, B.right_child(b));
+    }
+    return true;
+}
+
+// Depth-first descent from the node pair (a0, b0).
+template <bool Self, class VA, class VB, class PairPredicate, class LeafPair>
+inline bool descend_pairs_from( const BVH<VA>& A, const BVH<VB>& B, int a0, int b0,
+                                PairPredicate& might_hit, LeafPair& on_leaf_pair )
+{
+    std::vector<std::pair<int, int>> stack;
+    stack.reserve(128);
+    stack.emplace_back(a0, b0);
+    auto push = [&]( int a, int b ) { stack.emplace_back(a, b); };
+    while ( !stack.empty() )
+    {
+        const std::pair<int, int> top = stack.back();
+        stack.pop_back();
+        if ( !descend_pair_step<Self>(A, B, top.first, top.second, might_hit, push, on_leaf_pair) )
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Parallel simultaneous descent. The pair tree is expanded breadth-first
+// until there are about 32 node pairs per thread; those subtrees are then
+// descended in parallel. on_leaf_pair(ia, ib, sink) appends results to a
+// per-subtree vector; the vectors are concatenated (in frontier order).
+template <bool Self, class Out, class VA, class VB, class PairPredicate, class LeafPair>
+inline std::vector<Out> collect_pairs_parallel( const BVH<VA>& A, const BVH<VB>& B,
+                                                PairPredicate&& might_hit, LeafPair&& on_leaf_pair,
+                                                int num_threads )
+{
+    std::vector<Out> out;
+    if ( A.empty() || B.empty() )
+    {
+        return out;
+    }
+    int nt = (num_threads > 0) ? num_threads : hardware_thread_count();
+#ifdef ELLIPSOID_TREE_NO_THREADS
+    nt = 1;
+#endif
+    auto leaf_into = [&]( std::vector<Out>& sink )
+    {
+        return [&on_leaf_pair, &sink]( int ia, int ib ) { on_leaf_pair(ia, ib, sink); return true; };
+    };
+    if ( nt <= 1 )
+    {
+        auto cb = leaf_into(out);
+        descend_pairs_from<Self>(A, B, 0, 0, might_hit, cb);
+        return out;
+    }
+    std::vector<std::pair<int, int>> frontier{{0, 0}}, next;
+    const std::size_t target = static_cast<std::size_t>(32) * static_cast<std::size_t>(nt);
+    auto cb_out = leaf_into(out);
+    while ( !frontier.empty() && frontier.size() < target )
+    {
+        next.clear();
+        auto push = [&]( int a, int b ) { next.emplace_back(a, b); };
+        for ( const std::pair<int, int>& ab : frontier )
+        {
+            descend_pair_step<Self>(A, B, ab.first, ab.second, might_hit, push, cb_out);
+        }
+        frontier.swap(next);
+    }
+    std::vector<std::vector<Out>> parts(frontier.size());
+    parallel_for(0, static_cast<std::ptrdiff_t>(frontier.size()), [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+    {
+        for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+        {
+            auto cb = leaf_into(parts[ii]);
+            descend_pairs_from<Self>(A, B, frontier[ii].first, frontier[ii].second, might_hit, cb);
+        }
+    }, nt, 1);
+    std::size_t total = out.size();
+    for ( const std::vector<Out>& part : parts )
+    {
+        total += part.size();
+    }
+    out.reserve(total);
+    for ( std::vector<Out>& part : parts )
+    {
+        out.insert(out.end(), part.begin(), part.end());
+    }
+    return out;
+}
+
+} // end namespace detail
+
+/// Simultaneous depth-first descent of two hierarchies. might_hit(a, b) is
+/// the node-pair test; on_leaf_pair(ia, ib) receives external indices and
+/// returns false to stop. Returns false if stopped early.
 template <class VA, class VB, class PairPredicate, class LeafPairCallback>
 bool visit_pairs( const BVH<VA>& A, const BVH<VB>& B,
                   PairPredicate&& might_hit, LeafPairCallback&& on_leaf_pair )
@@ -1182,45 +1311,7 @@ bool visit_pairs( const BVH<VA>& A, const BVH<VB>& B,
     {
         return true;
     }
-    std::vector<std::pair<int, int>> stack;
-    stack.reserve(128);
-    stack.emplace_back(0, 0);
-    while ( !stack.empty() )
-    {
-        const int a = stack.back().first;
-        const int b = stack.back().second;
-        stack.pop_back();
-
-        if ( !might_hit(a, b) )
-        {
-            continue;
-        }
-        const bool a_leaf = A.is_leaf(a);
-        const bool b_leaf = B.is_leaf(b);
-        if ( a_leaf && b_leaf )
-        {
-            if ( !on_leaf_pair(A.external_index(a), B.external_index(b)) )
-            {
-                return false;
-            }
-        }
-        else
-        {
-            const double size_a = a_leaf ? -1.0 : A.node_measure(a);
-            const double size_b = b_leaf ? -1.0 : B.node_measure(b);
-            if ( size_a >= size_b )
-            {
-                stack.emplace_back(A.left_child(a), b);
-                stack.emplace_back(A.right_child(a), b);
-            }
-            else
-            {
-                stack.emplace_back(a, B.left_child(b));
-                stack.emplace_back(a, B.right_child(b));
-            }
-        }
-    }
-    return true;
+    return detail::descend_pairs_from<false>(A, B, 0, 0, might_hit, on_leaf_pair);
 }
 
 /// Self-collision variant: visits each unordered pair of distinct leaves at
@@ -1234,56 +1325,7 @@ bool visit_self_pairs( const BVH<V>& T,
     {
         return true;
     }
-    std::vector<std::pair<int, int>> stack;
-    stack.reserve(128);
-    stack.emplace_back(0, 0);
-    while ( !stack.empty() )
-    {
-        const int a = stack.back().first;
-        const int b = stack.back().second;
-        stack.pop_back();
-
-        if ( a == b )
-        {
-            if ( !T.is_leaf(a) )
-            {
-                stack.emplace_back(T.left_child(a),  T.left_child(a));
-                stack.emplace_back(T.right_child(a), T.right_child(a));
-                stack.emplace_back(T.left_child(a),  T.right_child(a));
-            }
-            continue;
-        }
-
-        if ( !might_hit(a, b) )
-        {
-            continue;
-        }
-        const bool a_leaf = T.is_leaf(a);
-        const bool b_leaf = T.is_leaf(b);
-        if ( a_leaf && b_leaf )
-        {
-            if ( !on_leaf_pair(T.external_index(a), T.external_index(b)) )
-            {
-                return false;
-            }
-        }
-        else
-        {
-            const double size_a = a_leaf ? -1.0 : T.node_measure(a);
-            const double size_b = b_leaf ? -1.0 : T.node_measure(b);
-            if ( size_a >= size_b )
-            {
-                stack.emplace_back(T.left_child(a), b);
-                stack.emplace_back(T.right_child(a), b);
-            }
-            else
-            {
-                stack.emplace_back(a, T.left_child(b));
-                stack.emplace_back(a, T.right_child(b));
-            }
-        }
-    }
-    return true;
+    return detail::descend_pairs_from<true>(T, T, 0, 0, might_hit, on_leaf_pair);
 }
 
 } // end namespace ellipsoid_tree

@@ -607,13 +607,13 @@ public:
                      [&]( std::size_t ii ) { return farthest(Point{points.col(static_cast<Eigen::Index>(ii))}, opts); });
     }
 
-    /// Every intersecting pair (i, j), i < j, within the family (the overlap graph).
-    std::vector<std::pair<int, int>> self_collision_pairs() const
+    /// Every intersecting pair (i, j), i < j, within the family (the overlap
+    /// graph), in unspecified order. Runs on num_threads threads (0: all cores).
+    std::vector<std::pair<int, int>> self_collision_pairs( int num_threads = 0 ) const
     {
-        std::vector<std::pair<int, int>> out;
-        visit_self_pairs(bvh_,
+        return detail::collect_pairs_parallel<true, std::pair<int, int>>(bvh_, bvh_,
             [&]( int a, int b ) { return nodes_might_meet(bvh_, a, bvh_, b); },
-            [&]( int ia, int ib )
+            [&]( int ia, int ib, std::vector<std::pair<int, int>>& sink )
             {
                 const int ii = std::min(ia, ib);
                 const int jj = std::max(ia, ib);
@@ -623,11 +623,9 @@ public:
                 });
                 if ( hit )
                 {
-                    out.emplace_back(ii, jj);
+                    sink.emplace_back(ii, jj);
                 }
-                return true;
-            });
-        return out;
+            }, num_threads);
     }
 
     /// Affine (barycentric) coordinates of p with respect to simplex ii (Simplex leaves only).
@@ -806,16 +804,16 @@ EllipsoidTree( Eigen::MatrixXd, BuildOptions ) -> EllipsoidTree<Point>;
 
 
 /// Every intersecting pair (i, j) with i an object of A and j an object of B,
-/// found in one simultaneous descent of both trees. The trees may differ in
-/// node family and in leaf type. The verdict for each pair is
-/// intersects(A.object(i), B.object(j)).
+/// found in one simultaneous descent of both trees, in unspecified order. The
+/// trees may differ in node family and in leaf type. The verdict for each pair
+/// is intersects(A.object(i), B.object(j)). Runs on num_threads threads (0: all cores).
 template <class LA, class VA, class LB, class VB>
-std::vector<std::pair<int, int>> collision_pairs( const ObjectTree<LA, VA>& A, const ObjectTree<LB, VB>& B )
+std::vector<std::pair<int, int>> collision_pairs( const ObjectTree<LA, VA>& A, const ObjectTree<LB, VB>& B,
+                                                  int num_threads = 0 )
 {
-    std::vector<std::pair<int, int>> out;
-    visit_pairs(A.bvh(), B.bvh(),
+    return detail::collect_pairs_parallel<false, std::pair<int, int>>(A.bvh(), B.bvh(),
         [&]( int a, int b ) { return ObjectTree<LA, VA>::nodes_might_meet(A.bvh(), a, B.bvh(), b); },
-        [&]( int ia, int ib )
+        [&]( int ia, int ib, std::vector<std::pair<int, int>>& sink )
         {
             const bool hit = A.with_leaf_ref(ia, [&]( const auto& ra )
             {
@@ -823,11 +821,9 @@ std::vector<std::pair<int, int>> collision_pairs( const ObjectTree<LA, VA>& A, c
             });
             if ( hit )
             {
-                out.emplace_back(ia, ib);
+                sink.emplace_back(ia, ib);
             }
-            return true;
-        });
-    return out;
+        }, num_threads);
 }
 
 

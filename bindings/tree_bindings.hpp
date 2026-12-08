@@ -132,8 +132,9 @@ void bind_tree( py::module_& m )
             { return t.point_collisions_batch(cols_from_rows(points), num_threads); },
             "points"_a, "num_threads"_a = 0, py::call_guard<py::gil_scoped_release>(),
             "Collision lists for many points at once; points has shape (m, d).")
-       .def("self_collision_pairs", &Tree::self_collision_pairs, py::call_guard<py::gil_scoped_release>(),
-            "Every intersecting pair (i, j), i < j, within the family.");
+       .def("self_collision_pairs", []( const Tree& t, int num_threads ) { return t.self_collision_pairs(num_threads); },
+            "num_threads"_a = 0, py::call_guard<py::gil_scoped_release>(),
+            "Every intersecting pair (i, j), i < j, within the family (unspecified order).");
 
     // Distance queries with a raw point array, and the fallbacks for unsupported farthest pairs.
     cls.def("closest",
@@ -218,8 +219,8 @@ void bind_pairs_from( py::class_<ObjectTree<LA, VA>>& cls )
     {
         using LB = decltype(tag_b);
         using TB = ObjectTree<LB, VB>;
-        cls.def("_collision_pairs", []( const TA& a, const TB& b ) { return collision_pairs(a, b); },
-                "other"_a, py::call_guard<py::gil_scoped_release>());
+        cls.def("_collision_pairs", []( const TA& a, const TB& b, int nt ) { return collision_pairs(a, b, nt); },
+                "other"_a, "num_threads"_a = 0, py::call_guard<py::gil_scoped_release>());
         cls.def("_closest_pair",
                 []( const TA& a, const TB& b, double tol, int maxit, bool polish, int nt )
                 { return closest_pair(a, b, make_distance_options(tol, maxit, polish, nt)); },
