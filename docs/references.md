@@ -35,7 +35,8 @@ Contents:
 ## Bounding volume hierarchies
 
 - S. M. Rubin and T. Whitted. *A 3-dimensional representation for fast
-  rendering of complex scenes.* SIGGRAPH 1980 (Computer Graphics 14(3)).
+  rendering of complex scenes.* SIGGRAPH 1980, Computer Graphics 14(3),
+  110–116. [doi:10.1145/965105.807479](https://doi.org/10.1145/965105.807479)
 - T. L. Kay and J. T. Kajiya. *Ray tracing complex scenes.* SIGGRAPH 1986,
   Computer Graphics 20(4), 269–278.
 - S. Gottschalk, M. C. Lin, and D. Manocha. *OBBTree: a hierarchical structure
@@ -58,8 +59,9 @@ book is the standard practitioner's account of all of it.
 
 **How ellipsoid_tree fits in.** The three tree classes share one heap-layout
 topology (a balanced binary tree over the leaves, each node's leaves sorted
-along the axis where their centers spread most and split into balanced
-halves) and differ only in the node volume: box, ball or ellipsoid. Two choices differ from typical collision-detection
+along the axis where their centers spread most and split so that the tree
+is as shallow as possible, as in a complete binary tree) and differ only in
+the node volume: box, ball or ellipsoid. Two choices differ from typical collision-detection
 libraries:
 
 - *Soundness over speed at the margins.* Every node test may report "maybe"
@@ -90,7 +92,7 @@ over points for geometric learning; Palmer–Grimsdale and Hubbard build sphere
 trees approximating solid models for collision detection. `BallTree<Point>`
 is the classical ball tree; `BallTree<Leaf>` extends it to leaves that are
 boxes, balls, ellipsoids or simplices. The topology here is fixed by the
-shared balanced split, so the construction question these papers study is
+shared split, so the construction question these papers study is
 replaced by a fitting question: given a node's leaves, find the smallest ball
 containing them ([below](#smallest-enclosing-balls)).
 
@@ -105,6 +107,8 @@ containing them ([below](#smallest-enclosing-balls)).
 - E. Rimon and S. P. Boyd. *Obstacle collision detection using best ellipsoid
   fit.* Journal of Intelligent and Robotic Systems 18(2), 105–126, 1997.
   [doi:10.1023/A:1007960531949](https://doi.org/10.1023/A:1007960531949)
+- W. Wang, J. Wang, and M.-S. Kim. *An algebraic condition for the separation
+  of two ellipsoids.* Computer Aided Geometric Design 18(6), 531–539, 2001.
 - Y.-K. Choi, J.-W. Chang, W. Wang, M.-S. Kim, and G. Elber. *Continuous
   collision detection for ellipsoids.* IEEE Transactions on Visualization and
   Computer Graphics 15(2), 311–325, 2009.
@@ -118,14 +122,16 @@ show tighter bounds than sphere trees, which is the same motivation as here.
 Rimon and Boyd approximate robot links and obstacles by minimum-volume
 (Löwner–John) enclosing ellipsoids and estimate distances between them via an
 eigenvalue problem; the ellipsoid nodes here are fitted toward the same
-Löwner–John ellipsoids. Choi et al. decide ellipsoid–ellipsoid separation
-algebraically, from the signs of the roots of the two ellipsoids'
-characteristic polynomial, an alternative to the Gilitschenski–Hanebeck test
-used here ([below](#exact-pairwise-intersection-tests)).
+Löwner–John ellipsoids. Wang, Wang and Kim decide whether two static
+ellipsoids are separated algebraically, from the roots of their
+characteristic equation, an alternative to the Gilitschenski–Hanebeck
+criterion used here ([below](#exact-pairwise-intersection-tests)); Choi et
+al. extend that condition to continuous collision detection between moving
+ellipsoids.
 
 **Differences.** `EllipsoidTree` is a general-purpose index rather than an
 approximation of one solid: its leaves are arbitrary objects (often
-ellipsoids themselves), the topology comes from the shared balanced split, and
+ellipsoids themselves), the topology comes from the shared split, and
 each node ellipsoid is fitted to the node's leaves (by default from all of
 them, or from the two children for O(n) builds) and then scaled by an exact
 farthest-point computation so that containment is certified, not sampled.
@@ -157,9 +163,10 @@ The minimum-volume ellipsoid containing a set is its *Löwner–John ellipsoid*.
 - M. J. Todd. *Minimum-Volume Ellipsoids: Theory and Algorithms.* SIAM, 2016.
 - Wikipedia: [John ellipsoid](https://en.wikipedia.org/wiki/John_ellipsoid).
 
-John's 1948 paper is the origin of the theorem that the extremal
-(maximum-volume inscribed, and dually minimum-volume circumscribed) ellipsoid
-of a convex body in R^d approximates it to within a factor of d. Boyd and Vandenberghe write the problem as a convex program (a
+John's 1948 paper shows that the minimum-volume ellipsoid circumscribed
+about a convex body in R^d, shrunk about its center by a factor of d, lies
+inside the body (the companion statement for the maximum-volume inscribed
+ellipsoid came later). Boyd and Vandenberghe write the problem as a convex program (a
 log-determinant maximization with one linear matrix inequality per ellipsoid
 by the S-procedure); `dev/reference_fits.py` solves exactly that program to
 produce the test references. Khachiyan's algorithm solves the dual, a
@@ -196,7 +203,7 @@ comprehensive reference.
 - M. Bădoiu and K. L. Clarkson. *Smaller core-sets for balls.* SODA 2003,
   801–802.
 - M. Bădoiu and K. L. Clarkson. *Optimal core-sets for balls.* Computational
-  Geometry, 2008.
+  Geometry 40(1), 14–22, 2008.
   [doi:10.1016/j.comgeo.2007.04.002](https://doi.org/10.1016/j.comgeo.2007.04.002)
 - P. Kumar, J. S. B. Mitchell, and E. A. Yıldırım. *Approximate minimum
   enclosing balls in high dimensions using core-sets.* ACM Journal of
@@ -231,25 +238,30 @@ uses the closed form for the smallest ball around two balls, which is exact.
 - M. Jaggi. *Revisiting Frank–Wolfe: projection-free sparse convex
   optimization.* ICML 2013, PMLR 28(1), 427–435.
 - S. Lacoste-Julien and M. Jaggi. *On the global linear convergence of
-  Frank–Wolfe optimization variants.* NeurIPS 2015, 496–504.
+  Frank–Wolfe optimization variants.* NIPS 28, 2015, 496–504.
 - L. Montaut, Q. Le Lidec, V. Petrík, J. Sivic, and J. Carpentier. *Collision
   detection accelerated: an optimization perspective.* Robotics: Science and
   Systems XVIII, 2022.
 - Wikipedia: [Frank–Wolfe algorithm](https://en.wikipedia.org/wiki/Frank%E2%80%93Wolfe_algorithm).
 
-Four algorithms in this library are Frank–Wolfe methods over convex hulls,
+Three algorithms in this library are Frank–Wolfe methods over convex hulls,
 each driven by a "linear minimization oracle" that only needs one extreme
-point per step: Khachiyan's ellipsoid fit, the Bădoiu–Clarkson ball fit,
-GJK (Montaut et al. make the identification explicit), and the box–ellipsoid
-intersection test. Lacoste-Julien and Jaggi analyze the away-step and
-Wolfe-minimum-norm-point variants used here; Jaggi's duality gap gives the
-certified lower bound in the box–ellipsoid test.
+point per step: Khachiyan's ellipsoid fit, the Bădoiu–Clarkson ball fit, and
+GJK (Montaut et al. make the identification explicit). A fourth use is a
+certificate rather than a solver: the box–ellipsoid intersection test runs
+coordinate descent and takes its certified lower bound from the Frank–Wolfe
+duality gap. Lacoste-Julien and Jaggi analyze the away-step and
+Wolfe-minimum-norm-point variants used here; Jaggi gives the duality-gap
+certificate.
 
 ## Exact pairwise intersection tests
 
 - I. Gilitschenski and U. D. Hanebeck. *A direct method for checking overlap
   of two hyperellipsoids.* Sensor Data Fusion: Trends, Solutions, Applications
-  (SDF), 2014.
+  (SDF), 2014, 1–6. [doi:10.1109/SDF.2014.6954724](https://doi.org/10.1109/SDF.2014.6954724)
+- J. W. Perram and M. S. Wertheim. *Statistical mechanics of hard ellipsoids.
+  I. Overlap algorithm and the contact function.* Journal of Computational
+  Physics 58(3), 409–416, 1985.
 - R. P. Brent. *Algorithms for Minimization without Derivatives.*
   Prentice-Hall, 1973.
 - I. Pólik and T. Terlaky. *A survey of the S-lemma.* SIAM Review 49(3),
@@ -258,10 +270,16 @@ certified lower bound in the box–ellipsoid test.
   of Operations Research 2(2), 103–107, 1977.
 - T. L. Kay and J. T. Kajiya (above) for the slab test.
 
-The ellipsoid–ellipsoid test is Gilitschenski and Hanebeck's: the ellipsoids
-are disjoint exactly when a one-dimensional concave function goes negative,
-which is decided by an eigenproblem and a scalar minimization (Brent's
-method), after a cheap separating-hyperplane screen. Several other cells
+The ellipsoid–ellipsoid test uses Gilitschenski and Hanebeck's overlap
+criterion: in the generalized eigenbasis of the two shape matrices, the
+ellipsoids overlap exactly when a one-dimensional function K(s), convex on
+(0, 1), stays nonnegative. (They credit the representation of K to Ros,
+Sabater and Thomas, 2002, and its convexity to Perram and Wertheim, 1985.)
+**Difference:** Gilitschenski and Hanebeck decide the sign of min K without
+numerical optimization, by counting polynomial roots with Sturm sequences;
+here it is decided numerically, by an eigendecomposition and a scalar
+minimization (Brent's method) that stops as soon as K goes negative, after
+cheap bounding-box and separating-hyperplane screens. Several other cells
 reduce, by the S-lemma (one quadratic constraint, so no duality gap), to
 one-dimensional duals: ball–ellipsoid and the ball and ellipsoid node fits'
 containment checks. Polytope–polytope cells (box–simplex, simplex–simplex)
@@ -283,6 +301,7 @@ decide. The README's
 - M. Montanari, N. Petrinic, and E. Barbieri. *Improving the GJK algorithm for
   faster and more reliable distance queries between convex objects.* ACM
   Transactions on Graphics 36(3), article 30, 2017.
+  [doi:10.1145/3083724](https://doi.org/10.1145/3083724)
 - J. J. Moré and D. C. Sorensen. *Computing a trust region step.* SIAM Journal
   on Scientific and Statistical Computing 4(3), 553–572, 1983.
   [doi:10.1137/0904038](https://doi.org/10.1137/0904038)
@@ -315,10 +334,11 @@ ellipsoid's eigenbasis (Moré–Sorensen, including the "hard case"; Eberly for
 the projection), solved here by a one-dimensional dual search with a
 certified bound, then safeguarded Newton. Farthest distances between other
 pairs reduce to these by convexity (the maximum over a polytope is at a
-vertex). The farthest distance between a box and an ellipsoid is not offered
-because choosing the box corner contains the maximization of a convex
-quadratic form over the cube, which is NP-hard (it contains MAX-CUT, one of
-Karp's problems).
+vertex). Two pairs are not offered. Between a box and an ellipsoid,
+choosing the box corner contains the maximization of a convex quadratic form
+over the cube, which is NP-hard (it contains MAX-CUT, one of Karp's
+problems). Between two ellipsoids, the problem is a nonconvex maximization
+with two ball constraints, for which no robust exact method is known.
 
 ## Nearest-object search and k-d trees
 
@@ -349,7 +369,8 @@ force, ties included (broken by index).
 `collision_pairs(A, B)` and `self_collision_pairs()` descend two trees (or
 one tree against itself) simultaneously: a pair of nodes is discarded when
 their volumes are disjoint, and otherwise the node with the larger size
-measure (mean width) is split. The self variant expands a node paired with
+measure is split (the mean width for boxes and balls, and an upper bound on
+it for ellipsoids, so that sizes compare across node families). The self variant expands a node paired with
 itself into (left, left), (right, right) and (left, right), so each
 unordered pair of leaves is visited once. This simultaneous descent appears
 independently in N-body simulation, hierarchical matrices, collision
@@ -409,7 +430,8 @@ cluster tree against itself, stopped at an admissibility condition.
 **Dual-tree methods in machine learning**
 
 - K. Deng and A. W. Moore. *Multiresolution instance-based learning.* IJCAI
-  1995, 1233–1239. (mrkd-tree)
+  1995, 1233–1241. (the mrkd-tree, a single-tree precursor of the dual-tree
+  methods)
 - A. G. Gray and A. W. Moore. *'N-body' problems in statistical learning.*
   NIPS 13, 2000, 521–527.
 - P. Ram, D. Lee, W. B. March, and A. G. Gray. *Linear-time algorithms for
@@ -421,8 +443,9 @@ cluster tree against itself, stopped at an admissibility condition.
   algorithm runtime analysis.* Journal of Machine Learning Research 16(101),
   3269–3297, 2015.
 
-Gray and Moore name the general pattern ("generalized N-body problems") and
-the dual-tree algorithm; Curtin et al. separate the tree, the traversal and
+Gray and Moore frame all-point-pairs computations in statistics as
+"N-body" problems and give dual kd-tree algorithms for them (Gray later
+calls the class "generalized N-body problems"); Curtin et al. separate the tree, the traversal and
 the problem-specific pruning rule, which is how the descent is organized
 here too: one traversal (`visit_pairs`), with the node test supplied by the
 node families.
@@ -438,9 +461,10 @@ node families.
 members, the problem of the point-spread-function paper
 ([origin](#origin)). It computes the overlap graph once (dual-tree
 self-collision) and takes greedy independent sets of it, which is greedy
-coloring of the overlap graph. Candidates are considered in farthest-first
-order of their anchor points (Gonzalez's traversal), so each batch spreads
-evenly through the domain. `geometric_sort` orders points by the recursive
+coloring of the overlap graph. Candidates are considered in a batch-wise
+variant of farthest-first order of their anchor points (Gonzalez's
+traversal, with distances to the picked anchors updated after each batch), so
+each batch spreads evenly through the domain. `geometric_sort` orders points by the recursive
 median splits of a k-d tree (Bentley, above).
 
 ## Software
@@ -454,6 +478,7 @@ median splits of a k-d tree (Bentley, above).
   convex optimization.* Journal of Machine Learning Research 17(83), 1–5, 2016;
   and P. J. Goulart and Y. Chen. *Clarabel: an interior-point solver for conic
   programs with quadratic objectives.* Mathematical Programming Computation,
-  2026 ([arXiv:2405.12762](https://arxiv.org/abs/2405.12762)). Used by
+  2026 ([doi:10.1007/s12532-026-00320-7](https://doi.org/10.1007/s12532-026-00320-7);
+  [arXiv:2405.12762](https://arxiv.org/abs/2405.12762)). Used by
   `dev/reference_fits.py` and `dev/reference_distances.py` to compute the
   exact optima the tests check against (not a dependency of the library).

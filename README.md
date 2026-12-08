@@ -86,7 +86,7 @@ cells to documented tolerance). See the
 | **`Point`** | equality | coordinate bounds | distance | Mahalanobis test (principal axes) | affine coordinates |
 | **`AABB`** | | interval overlap | clamped closest point | projected coordinate-descent QP | phase-I LP |
 | **`Ball`** | | | center distance | 1D dual of the point-to-ellipsoid distance | face-enumeration projection (Euclidean) |
-| **`Ellipsoid`** | | | | separating hyperplane, then eigenproblem + 1D minimization (Gilitschenski–Hanebeck) | face-enumeration projection in the Σ⁻¹ metric |
+| **`Ellipsoid`** | | | | separating hyperplane, then the Gilitschenski–Hanebeck criterion via eigenproblem + 1D minimization | face-enumeration projection in the Σ⁻¹ metric |
 | **`Simplex`** | | | | | phase-I LP (convex hull vs convex hull) |
 
 Query-only columns: a `Segment` is tested by the slab method (box),
@@ -252,7 +252,7 @@ notes on how the methods here relate to and differ from each, is in
   Yıldırım, *On Khachiyan's algorithm for the computation of minimum-volume
   enclosing ellipsoids*, Discrete Applied Mathematics 155(13), 2007.
 - **Smallest enclosing balls**, for ball nodes. M. Bădoiu and K. L. Clarkson,
-  *Optimal core-sets for balls*, Computational Geometry, 2008. E. A. Yıldırım,
+  *Optimal core-sets for balls*, Computational Geometry 40(1), 2008. E. A. Yıldırım,
   *Two algorithms for the minimum enclosing ball problem*, SIAM Journal on
   Optimization 19(3), 2008.
 - **Distances between convex objects.** E. G. Gilbert, D. W. Johnson, and S.

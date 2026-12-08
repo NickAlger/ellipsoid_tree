@@ -26,10 +26,12 @@
 /// Ellipsoids enter every kernel in principal axes, Sigma = Q diag(lambda) Q^T
 /// (see symmetric_eigen in geometry.hpp).
 ///
-/// The ellipsoid-ellipsoid test follows:
+/// The ellipsoid-ellipsoid test uses the overlap criterion of:
 ///   I. Gilitschenski and U. D. Hanebeck, "A Direct Method for Checking
 ///   Overlap of Two Hyperellipsoids", Proc. 2014 Sensor Data Fusion: Trends,
-///   Solutions, Applications (SDF), 2014.
+///   Solutions, Applications (SDF), 2014,
+/// decided numerically (eigendecomposition and a scalar minimization) rather
+/// than by their Sturm-sequence root count.
 /// The simplex-simplex and box-simplex cells are decided by a small phase-I
 /// LP (detail/linear_feasibility.hpp): do the two convex hulls share a point.
 
@@ -736,7 +738,8 @@ inline bool kernel( const BallRef& A, const HalfspaceRef& H )
 
 // ---- ellipsoid cells ----
 
-// Exact ellipsoid-ellipsoid overlap (Gilitschenski & Hanebeck 2014). With
+// Exact ellipsoid-ellipsoid overlap (criterion of Gilitschenski & Hanebeck 2014;
+// K is convex on (0, 1); cf. the concave contact function of Perram & Wertheim 1985). With
 // S = Sigma_B^{-1/2}, the symmetric eigendecomposition S Sigma_A S = P diag(l) P^T
 // gives the generalized eigenpairs, v = P^T S (mu_A - mu_B), and the
 // ellipsoids overlap iff min over s in [0,1] of
