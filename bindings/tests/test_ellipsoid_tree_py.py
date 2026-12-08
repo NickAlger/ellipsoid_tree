@@ -318,3 +318,74 @@ def test_simplex_and_sort_roundtrips():
     pts = np.random.default_rng(7).normal(size=(50, 2))
     order = et.geometric_sort(pts)
     assert sorted(order) == list(range(50))
+
+
+def test_pairwise_distances():
+    E = et.Ellipsoid(np.zeros(2), np.diag([4.0, 1.0]))
+    B = et.Ball(np.array([5.0, 0.0]), 1.0)
+    r = et.closest_points(E, B)
+    assert isinstance(r, et.DistanceResult)
+    assert abs(r.distance - 2.0) < 1e-12 and r.bound <= r.distance
+    assert np.allclose(r.a_point, [2.0, 0.0]) and np.allclose(r.b_point, [4.0, 0.0])
+    assert et.closest_distance(E, et.Ball(np.array([3.0, 0.0]), 1.0)) == 0.0  # exact tangency
+    assert et.closest_distance(et.Segment(np.zeros(2), np.ones(2)),
+                               et.Segment(np.array([2.0, 0.0]), np.array([3.0, -1.0]))) == pytest.approx(np.sqrt(2.0))
+    f = et.farthest_points(et.Point(np.array([5.0, 0.0])), E)
+    assert abs(f.distance - 7.0) < 1e-12 and f.bound >= f.distance
+    assert et.farthest_distance(E, et.Simplex(np.array([[3.0, 0.0], [4.0, 0.0], [3.0, 1.0]]))) == pytest.approx(
+        max(et.farthest_distance(et.Point(v), E) for v in ([3.0, 0.0], [4.0, 0.0], [3.0, 1.0])))
+    raw = et.closest_points(E, et.Simplex(np.array([[3.0, 2.0], [4.0, 0.5], [3.0, 1.0]])), polish=False, tolerance=1e-10)
+    assert raw.bound <= raw.distance
+    with pytest.raises(TypeError, match="not supported"):
+        et.farthest_points(E, et.AABB(np.zeros(2), np.ones(2)))
+    with pytest.raises(TypeError, match="not supported"):
+        et.farthest_distance(E, E)
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("kind", KINDS)
+def test_tree_distances_match_brute_force(family, kind):
+    rng = np.random.default_rng(5)
+    d = 2
+    tree = build(family, kind, random_objects(kind, 40, d, rng))
+    queries = [et.Point(3.0 * rng.normal(size=d)), et.Ball(3.0 * rng.normal(size=d), 0.4),
+               et.Simplex(3.0 + rng.normal(size=(3, d))), et.Segment(rng.normal(size=d), 4.0 + rng.normal(size=d))]
+    for q in queries:
+        dists = [et.closest_distance(q, tree.object(i)) for i in range(len(tree))]
+        r = tree.closest(q)
+        assert isinstance(r, et.ObjectDistance)
+        assert r.distance == pytest.approx(min(dists), abs=1e-9)
+        assert dists[r.index] == pytest.approx(r.distance, abs=1e-9)
+        ks = tree.closest_k(q, 5)
+        assert [x.distance for x in ks] == pytest.approx(sorted(dists)[:5], abs=1e-9)
+        far = [et.farthest_distance(q, tree.object(i)) for i in range(len(tree))]
+        assert tree.farthest(q).distance == pytest.approx(max(far), abs=1e-9)
+    p = 3.0 * rng.normal(size=d)
+    assert tree.closest(p).index == tree.closest(et.Point(p)).index
+    pts = 3.0 * rng.normal(size=(6, d))
+    batch = tree.point_closest_batch(pts)
+    assert isinstance(batch, et.DistanceBatch) and batch.query_point.shape == (6, d)
+    assert list(batch.index) == [tree.closest(x).index for x in pts]
+    fb = tree.farthest_batch(queries[1:2])
+    assert fb.distance[0] == tree.farthest(queries[1]).distance
+    if kind == "ellipsoids":
+        with pytest.raises(TypeError, match="not supported"):
+            tree.farthest(et.Ellipsoid(np.zeros(d), np.eye(d)))
+
+
+def test_tree_pair_distances():
+    rng = np.random.default_rng(6)
+    A = et.EllipsoidTree.from_ellipsoids(*random_objects("ellipsoids", 30, 2, rng))
+    B = et.AABBTree.from_points(5.0 + rng.normal(size=(25, 2)))
+    cp = et.closest_pair(A, B)
+    assert isinstance(cp, et.PairDistance)
+    brute = min((et.closest_distance(A.object(i), B.object(j)), i, j) for i in range(30) for j in range(25))
+    assert (cp.index_a, cp.index_b) == brute[1:] and cp.distance == pytest.approx(brute[0], abs=1e-9)
+    fp = et.farthest_pair(B, A)
+    fbrute = max(et.farthest_distance(B.object(i), A.object(j)) for i in range(25) for j in range(30))
+    assert fp.distance == pytest.approx(fbrute, abs=1e-9)
+    sp = et.self_closest_pair(B)
+    sbrute = min((et.closest_distance(B.object(i), B.object(j)), i, j) for i in range(25) for j in range(i + 1, 25))
+    assert (sp.index_a, sp.index_b) == sbrute[1:]
+    with pytest.raises(TypeError, match="not supported"):
+        et.farthest_pair(A, A)

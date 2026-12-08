@@ -104,6 +104,31 @@ del _family, _cls
 def collision_pairs(a, b):
     """Every intersecting pair (i, j) between the objects of trees a and b (any tree types)."""
     return a._collision_pairs(b)
+
+
+def closest_pair(a, b, **options):
+    """Closest pair between the objects of trees a and b: a PairDistance (index_a, index_b, distance,
+    bound, point_a, point_b). Options: tolerance, max_iterations, polish, num_threads."""
+    return a._closest_pair(b, **options)
+
+
+def farthest_pair(a, b, **options):
+    """Farthest pair between the objects of trees a and b (not for AABB-Ellipsoid or Ellipsoid-Ellipsoid leaves)."""
+    if not hasattr(a, "_farthest_pair"):
+        raise TypeError(f"farthest_pair is not supported for {a!r} and {b!r}")
+    try:
+        return a._farthest_pair(b, **options)
+    except TypeError as err:
+        if "incompatible function arguments" in str(err):
+            raise TypeError(
+                f"farthest_pair is not supported for {a!r} and {b!r}: AABB-Ellipsoid and "
+                "Ellipsoid-Ellipsoid leaves have no robust exact method") from None
+        raise
+
+
+def self_closest_pair(tree, **options):
+    """Closest pair (i, j), i < j, of distinct objects within one tree (index_a = -1 if fewer than two)."""
+    return tree._self_closest_pair(**options)
 )PY";
 
 } // end anonymous namespace

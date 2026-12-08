@@ -198,11 +198,32 @@ inline void check_same_pair( const PairDistance& got, const PairDistance& want )
     CHECK(got.point_b == want.point_b);
 }
 
+// Pairs from tree A against trees of every leaf type. (A function template
+// rather than nested generic lambdas: GCC 13 mis-evaluates `if constexpr` on
+// an outer generic lambda's type alias inside an inner one.)
+template <class LA, class Family>
+void pair_distances_from( const ObjectTree<LA, Family>& A, int d, std::mt19937& gen, int& farthest_checked )
+{
+    for_each_leaf_type([&]( auto tag_b )
+    {
+        using LB = decltype(tag_b);
+        // Spread apart so the closest pair is not a trivial overlap
+        const ObjectTree<LB, AABB> B(random_objects<LB>(d, 35, gen, 3.0));
+        check_same_pair(closest_pair(A, B), brute_pair<false, false>(A, B, DistanceOptions()));
+        if constexpr ( detail::is_farthest_pair<LA, LB>::value )
+        {
+            check_same_pair(farthest_pair(A, B), brute_pair<true, false>(A, B, DistanceOptions()));
+            ++farthest_checked;
+        }
+    });
+}
+
 // closest_pair / farthest_pair / self_closest_pair against brute force over all leaf pairs.
 template <class Family>
 void pair_distances_equal_brute_force()
 {
     std::mt19937 gen(4003);
+    int farthest_checked = 0;
     for ( int d : {2, 3} )
     {
         for_each_leaf_type([&]( auto tag_a )
@@ -210,19 +231,10 @@ void pair_distances_equal_brute_force()
             using LA = decltype(tag_a);
             const ObjectTree<LA, Family> A(random_objects<LA>(d, 40, gen));
             check_same_pair(self_closest_pair(A), brute_pair<false, true>(A, A, DistanceOptions()));
-            for_each_leaf_type([&]( auto tag_b )
-            {
-                using LB = decltype(tag_b);
-                // Spread apart so the closest pair is not a trivial overlap
-                const ObjectTree<LB, AABB> B(random_objects<LB>(d, 35, gen, 3.0));
-                check_same_pair(closest_pair(A, B), brute_pair<false, false>(A, B, DistanceOptions()));
-                if constexpr ( detail::is_farthest_pair<LA, LB>::value )
-                {
-                    check_same_pair(farthest_pair(A, B), brute_pair<true, false>(A, B, DistanceOptions()));
-                }
-            });
+            pair_distances_from(A, d, gen, farthest_checked);
         });
     }
+    CHECK(farthest_checked == 2 * (25 - 3)); // every leaf pair but AABB-Ellipsoid (twice) and Ellipsoid-Ellipsoid
 }
 
 } // namespace tree_test_support

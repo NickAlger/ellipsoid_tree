@@ -25,6 +25,17 @@ table below and the design in `dev/DESIGN_bvh_families.md`.
   `tau`, `shape_regularization`, `shape_iterations` (refinement steps for
   ball and ellipsoid nodes, default 20; 0 keeps the cheaper moment-matched /
   box-centered fits), `num_threads`.
+- Closest and farthest distances with witness points and certified bounds:
+  `closest_points` / `farthest_points` (and `closest_distance` /
+  `farthest_distance`) for pairs of objects; `tree.closest`, `closest_k`,
+  `farthest`, `farthest_k` and their `_batch` / `point_*_batch` forms for
+  tree queries; `closest_pair`, `farthest_pair` and `self_closest_pair`
+  between trees. Closest distances cover every pair of shapes (GJK on
+  support functions, closed forms where they exist, an optional Newton
+  polish of the witness points) and are exactly 0 when `intersects` is true;
+  farthest distances cover every pair except box–ellipsoid and
+  ellipsoid–ellipsoid. `DistanceOptions`: `tolerance`, `max_iterations`,
+  `polish`, `num_threads`.
 - `rescale(factor)` for trees of ellipsoids or balls: reuses the topology and
   the precomputed eigendecompositions and refits only the node volumes.
 - `collision_pairs(A, B)` for any two trees, whatever their node families and

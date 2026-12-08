@@ -22,6 +22,42 @@ void def_query( py::class_<Tree>& cls )
        .def("collisions_batch",
             []( const Tree& t, const std::vector<Query>& qs, int num_threads ) { return t.collisions_batch(qs, num_threads); },
             "queries"_a, "num_threads"_a = 0, py::call_guard<py::gil_scoped_release>());
+
+    using Leaf = typename Tree::leaf_type;
+    cls.def("closest",
+            []( const Tree& t, const Query& q, double tol, int maxit, bool polish, int nt )
+            { return t.closest(q, make_distance_options(tol, maxit, polish, nt)); },
+            "query"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>())
+       .def("closest_k",
+            []( const Tree& t, const Query& q, int k, double tol, int maxit, bool polish, int nt )
+            { return t.closest_k(q, k, make_distance_options(tol, maxit, polish, nt)); },
+            "query"_a, "k"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>())
+       .def("closest_batch",
+            []( const Tree& t, const std::vector<Query>& qs, double tol, int maxit, bool polish, int nt )
+            { return to_batch(t.closest_batch(qs, make_distance_options(tol, maxit, polish, nt)), t.dim()); },
+            "queries"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>());
+    if constexpr ( detail::is_farthest_pair<Query, Leaf>::value )
+    {
+        cls.def("farthest",
+                []( const Tree& t, const Query& q, double tol, int maxit, bool polish, int nt )
+                { return t.farthest(q, make_distance_options(tol, maxit, polish, nt)); },
+                "query"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>())
+           .def("farthest_k",
+                []( const Tree& t, const Query& q, int k, double tol, int maxit, bool polish, int nt )
+                { return t.farthest_k(q, k, make_distance_options(tol, maxit, polish, nt)); },
+                "query"_a, "k"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>())
+           .def("farthest_batch",
+                []( const Tree& t, const std::vector<Query>& qs, double tol, int maxit, bool polish, int nt )
+                { return to_batch(t.farthest_batch(qs, make_distance_options(tol, maxit, polish, nt)), t.dim()); },
+                "queries"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>());
+    }
+}
+
+[[noreturn]] inline void unsupported_tree_farthest( const py::object& tree, const py::object& query )
+{
+    throw py::type_error("farthest distance is not supported for query " + py::str(py::type::of(query).attr("__name__")).cast<std::string>()
+                         + " against " + py::repr(tree).cast<std::string>()
+                         + ": AABB-Ellipsoid and Ellipsoid-Ellipsoid have no robust exact method, and halfspaces are unbounded");
 }
 
 template <class Leaf, class Volume>
@@ -99,6 +135,45 @@ void bind_tree( py::module_& m )
        .def("self_collision_pairs", &Tree::self_collision_pairs, py::call_guard<py::gil_scoped_release>(),
             "Every intersecting pair (i, j), i < j, within the family.");
 
+    // Distance queries with a raw point array, and the fallbacks for unsupported farthest pairs.
+    cls.def("closest",
+            []( const Tree& t, const Eigen::VectorXd& p, double tol, int maxit, bool polish, int nt )
+            { return t.closest(p, make_distance_options(tol, maxit, polish, nt)); },
+            "point"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>())
+       .def("closest_k",
+            []( const Tree& t, const Eigen::VectorXd& p, int k, double tol, int maxit, bool polish, int nt )
+            { return t.closest_k(p, k, make_distance_options(tol, maxit, polish, nt)); },
+            "point"_a, "k"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>())
+       .def("farthest",
+            []( const Tree& t, const Eigen::VectorXd& p, double tol, int maxit, bool polish, int nt )
+            { return t.farthest(p, make_distance_options(tol, maxit, polish, nt)); },
+            "point"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>())
+       .def("farthest_k",
+            []( const Tree& t, const Eigen::VectorXd& p, int k, double tol, int maxit, bool polish, int nt )
+            { return t.farthest_k(p, k, make_distance_options(tol, maxit, polish, nt)); },
+            "point"_a, "k"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>())
+       .def("point_closest_batch",
+            []( const Tree& t, const RowsXd& points, double tol, int maxit, bool polish, int nt )
+            { return to_batch(t.point_closest_batch(cols_from_rows(points), make_distance_options(tol, maxit, polish, nt)), t.dim()); },
+            "points"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>(),
+            "Closest objects for many points at once; points has shape (m, d).")
+       .def("point_farthest_batch",
+            []( const Tree& t, const RowsXd& points, double tol, int maxit, bool polish, int nt )
+            { return to_batch(t.point_farthest_batch(cols_from_rows(points), make_distance_options(tol, maxit, polish, nt)), t.dim()); },
+            "points"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>(),
+            "Farthest objects for many points at once; points has shape (m, d).")
+       .def("_self_closest_pair",
+            []( const Tree& t, double tol, int maxit, bool polish, int nt )
+            { return self_closest_pair(t, make_distance_options(tol, maxit, polish, nt)); },
+            ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>());
+    for ( const char* name : {"farthest", "farthest_batch"} )
+    {
+        cls.def(name, []( const py::object& t, const py::object& q, double, int, bool, int ) { unsupported_tree_farthest(t, q); },
+                "query"_a, ETPY_DISTANCE_KWARGS);
+    }
+    cls.def("farthest_k", []( const py::object& t, const py::object& q, int, double, int, bool, int ) { unsupported_tree_farthest(t, q); },
+            "query"_a, "k"_a, ETPY_DISTANCE_KWARGS);
+
     if constexpr ( std::is_same<Leaf, Simplex>::value )
     {
         cls.def("affine_coordinates", []( const Tree& t, int ii, const Eigen::VectorXd& p )
@@ -129,15 +204,36 @@ void bind_tree( py::module_& m )
           "figure"_a, "tree"_a, "batches"_a, "fill_alpha"_a = 0.3, "stroke_width"_a = 1.3);
 }
 
-template <class Volume>
-void bind_family( py::module_& m )
+// Adds _collision_pairs, _closest_pair and (where supported) _farthest_pair to
+// the class of tree TA, one overload per (leaf, VB) tree; the module-level
+// functions dispatch through them, so overload resolution only scans the 15
+// candidates of the first argument's class. (A function template rather than
+// nested generic lambdas: GCC 13 mis-evaluates `if constexpr` on an outer
+// generic lambda's type alias inside an inner one.)
+template <class LA, class VA, class VB>
+void bind_pairs_from( py::class_<ObjectTree<LA, VA>>& cls )
 {
-    for_each_leaf([&]( auto tag ) { bind_tree<decltype(tag), Volume>(m); });
+    using TA = ObjectTree<LA, VA>;
+    for_each_leaf([&]( auto tag_b )
+    {
+        using LB = decltype(tag_b);
+        using TB = ObjectTree<LB, VB>;
+        cls.def("_collision_pairs", []( const TA& a, const TB& b ) { return collision_pairs(a, b); },
+                "other"_a, py::call_guard<py::gil_scoped_release>());
+        cls.def("_closest_pair",
+                []( const TA& a, const TB& b, double tol, int maxit, bool polish, int nt )
+                { return closest_pair(a, b, make_distance_options(tol, maxit, polish, nt)); },
+                "other"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>());
+        if constexpr ( detail::is_farthest_pair<LA, LB>::value )
+        {
+            cls.def("_farthest_pair",
+                    []( const TA& a, const TB& b, double tol, int maxit, bool polish, int nt )
+                    { return farthest_pair(a, b, make_distance_options(tol, maxit, polish, nt)); },
+                    "other"_a, ETPY_DISTANCE_KWARGS, py::call_guard<py::gil_scoped_release>());
+        }
+    });
 }
 
-// Adds _collision_pairs(other) to the class of every (leaf, VA) tree, one
-// overload per (leaf, VB) tree; et.collision_pairs dispatches through it, so
-// overload resolution only scans the 15 candidates of the first argument's class.
 template <class VA, class VB>
 void bind_family_pairs( py::module_& )
 {
@@ -145,12 +241,7 @@ void bind_family_pairs( py::module_& )
     {
         using TA = ObjectTree<decltype(tag_a), VA>;
         auto cls = py::reinterpret_borrow<py::class_<TA>>(py::type::of<TA>());
-        for_each_leaf([&]( auto tag_b )
-        {
-            using TB = ObjectTree<decltype(tag_b), VB>;
-            cls.def("_collision_pairs", []( const TA& a, const TB& b ) { return collision_pairs(a, b); },
-                    "other"_a, py::call_guard<py::gil_scoped_release>());
-        });
+        bind_pairs_from<decltype(tag_a), VA, VB>(cls);
     });
 }
 

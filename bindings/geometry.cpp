@@ -30,7 +30,91 @@ void def_intersects_with_all( py::module_& m )
     }
 }
 
+template <class A, class B>
+void def_distances( py::module_& m )
+{
+    m.def("closest_points",
+          []( const A& a, const B& b, double tol, int maxit, bool polish, int nt )
+          { return closest_points(a, b, make_distance_options(tol, maxit, polish, nt)); },
+          "a"_a, "b"_a, ETPY_DISTANCE_KWARGS);
+    m.def("closest_distance",
+          []( const A& a, const B& b, double tol, int maxit, bool polish, int nt )
+          { return closest_distance(a, b, make_distance_options(tol, maxit, polish, nt)); },
+          "a"_a, "b"_a, ETPY_DISTANCE_KWARGS);
+    if constexpr ( detail::is_farthest_pair<A, B>::value )
+    {
+        m.def("farthest_points",
+              []( const A& a, const B& b, double tol, int maxit, bool polish, int nt )
+              { return farthest_points(a, b, make_distance_options(tol, maxit, polish, nt)); },
+              "a"_a, "b"_a, ETPY_DISTANCE_KWARGS);
+        m.def("farthest_distance",
+              []( const A& a, const B& b, double tol, int maxit, bool polish, int nt )
+              { return farthest_distance(a, b, make_distance_options(tol, maxit, polish, nt)); },
+              "a"_a, "b"_a, ETPY_DISTANCE_KWARGS);
+    }
+}
+
+template <class A>
+void def_distances_with_all( py::module_& m )
+{
+    def_distances<A, Point>(m);
+    def_distances<A, AABB>(m);
+    def_distances<A, Ball>(m);
+    def_distances<A, Ellipsoid>(m);
+    def_distances<A, Simplex>(m);
+    def_distances<A, Segment>(m);
+    if constexpr ( !std::is_same<A, Halfspace>::value )
+    {
+        def_distances<A, Halfspace>(m);
+    }
+}
+
+[[noreturn]] void unsupported_farthest( const py::object& a, const py::object& b )
+{
+    throw py::type_error("farthest distance is not supported for (" + py::str(py::type::of(a).attr("__name__")).cast<std::string>()
+                         + ", " + py::str(py::type::of(b).attr("__name__")).cast<std::string>()
+                         + "): AABB-Ellipsoid and Ellipsoid-Ellipsoid have no robust exact method, and halfspaces are unbounded");
+}
+
 } // end anonymous namespace
+
+void bind_distance_results( py::module_& m )
+{
+    py::class_<DistanceResult>(m, "DistanceResult",
+                               "Distance between two objects, a pair of points realizing it, and a certified bound.")
+        .def_readonly("distance", &DistanceResult::distance)
+        .def_readonly("bound", &DistanceResult::bound, "Certified bound: lower (closest) or upper (farthest).")
+        .def_readonly("a_point", &DistanceResult::a_point)
+        .def_readonly("b_point", &DistanceResult::b_point)
+        .def("__repr__", []( const DistanceResult& r ) { return "DistanceResult(distance=" + std::to_string(r.distance) + ")"; });
+    py::class_<ObjectDistance>(m, "ObjectDistance", "Result of a closest or farthest query against a tree.")
+        .def_readonly("index", &ObjectDistance::index)
+        .def_readonly("distance", &ObjectDistance::distance)
+        .def_readonly("bound", &ObjectDistance::bound, "Certified bound: lower (closest) or upper (farthest).")
+        .def_readonly("query_point", &ObjectDistance::query_point)
+        .def_readonly("object_point", &ObjectDistance::object_point)
+        .def("__repr__", []( const ObjectDistance& r )
+             { return "ObjectDistance(index=" + std::to_string(r.index) + ", distance=" + std::to_string(r.distance) + ")"; });
+    py::class_<PairDistance>(m, "PairDistance", "Result of a closest or farthest pair query between trees.")
+        .def_readonly("index_a", &PairDistance::index_a)
+        .def_readonly("index_b", &PairDistance::index_b)
+        .def_readonly("distance", &PairDistance::distance)
+        .def_readonly("bound", &PairDistance::bound, "Certified bound: lower (closest) or upper (farthest).")
+        .def_readonly("point_a", &PairDistance::point_a)
+        .def_readonly("point_b", &PairDistance::point_b)
+        .def("__repr__", []( const PairDistance& r )
+             { return "PairDistance(index_a=" + std::to_string(r.index_a) + ", index_b=" + std::to_string(r.index_b)
+                      + ", distance=" + std::to_string(r.distance) + ")"; });
+    py::class_<DistanceBatch>(m, "DistanceBatch",
+                              "Batched tree distance results as arrays: index (n,), distance (n,), bound (n,), "
+                              "query_point (n, d), object_point (n, d).")
+        .def_readonly("index", &DistanceBatch::index)
+        .def_readonly("distance", &DistanceBatch::distance)
+        .def_readonly("bound", &DistanceBatch::bound)
+        .def_readonly("query_point", &DistanceBatch::query_point)
+        .def_readonly("object_point", &DistanceBatch::object_point)
+        .def("__len__", []( const DistanceBatch& b ) { return b.index.size(); });
+}
 
 void bind_geometry( py::module_& m )
 {
@@ -100,6 +184,20 @@ void bind_geometry( py::module_& m )
     def_intersects_with_all<Simplex>(m);
     def_intersects_with_all<Segment>(m);
     def_intersects_with_all<Halfspace>(m);
+
+    bind_distance_results(m);
+    def_distances_with_all<Point>(m);
+    def_distances_with_all<AABB>(m);
+    def_distances_with_all<Ball>(m);
+    def_distances_with_all<Ellipsoid>(m);
+    def_distances_with_all<Simplex>(m);
+    def_distances_with_all<Segment>(m);
+    def_distances_with_all<Halfspace>(m);
+    for ( const char* name : {"farthest_points", "farthest_distance"} )
+    {
+        m.def(name, []( const py::object& a, const py::object& b, double, int, bool, int ) { unsupported_farthest(a, b); },
+              "a"_a, "b"_a, ETPY_DISTANCE_KWARGS);
+    }
 
     m.def("closest_point_in_simplex",
           []( const Eigen::VectorXd& p, const RowsXd& vertices )

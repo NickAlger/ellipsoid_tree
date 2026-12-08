@@ -56,6 +56,25 @@ the input to [batch picking](docs/examples/batch_picking.md). Tree × tree
 over two meshes' cell trees is [mesh × mesh collision](docs/examples/mesh_mesh.md),
 the kernel of supermeshing.
 
+**Distances at the same three levels.** Closest and farthest distances,
+each with a pair of points realizing it and a certified bound:
+
+| level | call | what you get |
+| --- | --- | --- |
+| object × object | `closest_points(A, B)`, `farthest_points(A, B)` | the distance, a witness pair of points, and a certified lower (closest) or upper (farthest) bound |
+| tree × object | `tree.closest(B)`, `tree.farthest(B)`, `tree.closest_k(B, k)` | the closest (farthest) objects of a family, by best-first branch and bound |
+| tree × tree | `closest_pair(T1, T2)`, `farthest_pair(T1, T2)`, `self_closest_pair(T)` | the closest (farthest) pair between two families, or within one |
+
+Closest distances are supported for every pair of shapes and are exactly 0
+whenever `intersects` says the objects meet. Closed forms cover point, box,
+ball, segment and halfspace pairs; everything else runs GJK on the shapes'
+support functions, with a Newton pass that brings witness points on curved
+objects to full precision (`DistanceOptions::polish`). Farthest distances
+reduce to farthest points from vertices and are supported for every pair
+except box–ellipsoid and ellipsoid–ellipsoid. Tree queries return exactly
+what a brute-force loop over the same pairwise routine returns. See the
+[distance query example](docs/examples/distance_queries.md).
+
 ## The intersection table
 
 The algorithm behind each cell of `intersects` (all exact; solver-backed
@@ -121,6 +140,7 @@ bool overlap = intersects(A, B);              // optional: intersects(A, B, tau)
 
 AABBTree tree(family_of_ellipsoids);          // AABBTree<Ellipsoid>; or BallTree, EllipsoidTree
 std::vector<int> hits = tree.collisions(some_box);
+ObjectDistance near = tree.closest(some_box);  // index, distance, and the two closest points
 auto batches = pick_batches(tree);
 
 BuildOptions opts;
@@ -148,8 +168,10 @@ builds the `ellipsoid_tree` module via scikit-build-core; points are rows (`(n, 
 arrays, scipy-style), and figures render inline in Jupyter. You pick the tree type
 by its class and the leaf type by what you pass in:
 `et.EllipsoidTree([et.Simplex(V0), ...])`, `et.BallTree.from_points(X)`,
-`et.AABBTree.from_ellipsoids(mus, Sigmas, tau=2.0)`, and `et.collision_pairs(A, B)`
-for any two trees. Alternatively,
+`et.AABBTree.from_ellipsoids(mus, Sigmas, tau=2.0)`, `et.collision_pairs(A, B)`
+for any two trees, and distance queries: `et.closest_points(a, b)`,
+`tree.closest(q)`, `tree.farthest_k(q, k)`, `tree.point_closest_batch(X)`
+(arrays of indices, distances and points), `et.closest_pair(A, B)`. Alternatively,
 build the module without pip via
 `cmake -B build -DELLIPSOID_TREE_BUILD_PYTHON=ON && cmake --build build --target ellipsoid_tree_python`.
 For a worked walkthrough, see the [Python quickstart notebook](examples/python_batch_picking.ipynb).
@@ -173,6 +195,7 @@ actual output, and the figures it draws, which are regenerated from the code by
 - [Pairwise intersection tests, visually](docs/examples/intersections_gallery.md)
 - [Which points of a cloud does an ellipsoid cover?](docs/examples/point_cloud.md)
 - [EllipsoidTree: spatial queries against a family of ellipsoids](docs/examples/ellipsoid_tree_queries.md)
+- [Closest and farthest objects: distance queries against a tree](docs/examples/distance_queries.md)
 - [Batch picking](docs/examples/batch_picking.md)
 - [SimplexMesh: location, closest points, mesh × ellipsoid](docs/examples/mesh_queries.md)
 - [Mesh vs mesh cell pairs](docs/examples/mesh_mesh.md)

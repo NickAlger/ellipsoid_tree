@@ -3,6 +3,7 @@ set(ELLIPSOID_TREE_EXAMPLE_NAMES
     intersections_gallery
     point_cloud
     ellipsoid_tree_queries
+    distance_queries
     batch_picking
     mesh_queries
     mesh_mesh

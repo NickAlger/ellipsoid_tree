@@ -13,15 +13,30 @@ if(NOT pybind11_FOUND)
     FetchContent_MakeAvailable(pybind11)
 endif()
 
-# One translation unit per node family and per pair of node families, so the
+# One translation unit per tree class and per pair of node families, so the
 # many tree-type combinations compile in parallel and no file is large.
 pybind11_add_module(ellipsoid_tree_python
     module.cpp
     geometry.cpp
     misc.cpp
     trees_aabb.cpp
+    trees_aabb_point.cpp
+    trees_aabb_aabb.cpp
+    trees_aabb_ball.cpp
+    trees_aabb_ellipsoid.cpp
+    trees_aabb_simplex.cpp
     trees_ball.cpp
+    trees_ball_point.cpp
+    trees_ball_aabb.cpp
+    trees_ball_ball.cpp
+    trees_ball_ellipsoid.cpp
+    trees_ball_simplex.cpp
     trees_ellipsoid.cpp
+    trees_ellipsoid_point.cpp
+    trees_ellipsoid_aabb.cpp
+    trees_ellipsoid_ball.cpp
+    trees_ellipsoid_ellipsoid.cpp
+    trees_ellipsoid_simplex.cpp
     pairs_aabb_aabb.cpp
     pairs_aabb_ball.cpp
     pairs_aabb_ellipsoid.cpp

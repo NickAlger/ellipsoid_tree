@@ -114,6 +114,53 @@ inline BuildOptions make_options( const std::string& fit, double relative_paddin
 
 inline double default_padding() { return std::sqrt(std::numeric_limits<double>::epsilon()); }
 
+inline DistanceOptions make_distance_options( double tolerance, int max_iterations, bool polish, int num_threads )
+{
+    DistanceOptions opts;
+    opts.tolerance      = tolerance;
+    opts.max_iterations = max_iterations;
+    opts.polish         = polish;
+    opts.num_threads    = num_threads;
+    return opts;
+}
+
+// Keyword arguments of every distance routine, after the positional ones.
+#define ETPY_DISTANCE_KWARGS py::kw_only(), "tolerance"_a = DistanceOptions{}.tolerance, \
+    "max_iterations"_a = DistanceOptions{}.max_iterations, "polish"_a = true, "num_threads"_a = 0
+
+// Batched distance results as arrays (points as rows).
+struct DistanceBatch
+{
+    Eigen::VectorXi index;
+    Eigen::VectorXd distance;
+    Eigen::VectorXd bound;
+    Eigen::MatrixXd query_point;
+    Eigen::MatrixXd object_point;
+};
+
+inline DistanceBatch to_batch( const std::vector<ObjectDistance>& v, int d )
+{
+    const int n = static_cast<int>(v.size());
+    DistanceBatch b;
+    b.index.resize(n);
+    b.distance.resize(n);
+    b.bound.resize(n);
+    b.query_point  = Eigen::MatrixXd::Constant(n, d, std::numeric_limits<double>::quiet_NaN());
+    b.object_point = b.query_point;
+    for ( int i = 0; i < n; ++i )
+    {
+        b.index(i)    = v[i].index;
+        b.distance(i) = v[i].distance;
+        b.bound(i)    = v[i].bound;
+        if ( v[i].index >= 0 )
+        {
+            b.query_point.row(i)  = v[i].query_point.transpose();
+            b.object_point.row(i) = v[i].object_point.transpose();
+        }
+    }
+    return b;
+}
+
 // Calls fn(Leaf{}) for each leaf type.
 template <class Fn>
 void for_each_leaf( Fn&& fn )

@@ -2,7 +2,7 @@
 
 2026-12-07 · Nick Alger
 
-Addendum to [DESIGN_bvh_families.md](DESIGN_bvh_families.md). Status: proposed, for review before implementation.
+Addendum to [DESIGN_bvh_families.md](DESIGN_bvh_families.md). Status: approved 2026-12-07 and implemented for 0.4.0 (decisions: default tolerance 1e-12; ships in 0.4.0 on `bvh-families`; `closest_k` / `farthest_k`).
 
 ## Summary
 
@@ -138,7 +138,7 @@ The search uses the existing topology, node volumes and node boxes; no new per-n
 - **Closest object:** best-first. A priority queue of nodes is ordered by lower bound. Pop the smallest. Stop when its bound exceeds the best reported distance found so far (strictly). At a leaf, run the pairwise routine.
 - **Farthest object:** the mirror image, ordered by upper bound.
 - **Ties** between objects are broken by the smaller index. The pruning test is strict, so a leaf that could tie is always evaluated.
-- **Agreement with brute force:** a pruned leaf's reported distance is at least its node's lower bound, which exceeds the best so far, so it cannot win or tie. The tree therefore returns exactly the argmin (argmax) of the pairwise routine over all leaves, with the same distance and the same points.
+- **Agreement with brute force:** a pruned leaf's reported distance is at least its node's lower bound, which exceeds the best so far, so it cannot win or tie. Leaves are ranked by the pairwise routine with the polish off, and only the winners are then polished. The tree therefore returns exactly what a brute-force loop returns that ranks every leaf the same way and polishes the winners: same indices, distances and points.
 - **k nearest:** the same search with a bounded heap of the k best; prune against the k-th. Results sorted by distance, then index.
 - **Batches:** independent queries run in parallel, as `collisions_batch` does.
 
@@ -225,7 +225,7 @@ The convenience functions are named `closest_distance` and `farthest_distance` r
 - **Consistency.** `closest_distance == 0` exactly when `intersects` is true, on the existing tangency fixtures (powers of two, so tangencies are exact).
 - **Non-unique witnesses.** Parallel faces: the distance and the separation vector match the reference; the points lie in their objects.
 - **Trees.** For every tree family, leaf type and query type: `closest`, `farthest` and `closest_k` agree with brute force over the pairwise routine exactly (index, distance and points), under every build-option variant. `closest_pair` and `farthest_pair` agree with brute force over all leaf pairs.
-- **Compile-time exclusions.** A test that the excluded farthest pairs do not compile (via a detection trait), and a Python test that they raise `TypeError`.
+- **Compile-time exclusions.** The excluded farthest pairs fail a `static_assert` with a message naming them; the test checks the trait behind it (`detail::is_farthest_pair`), and a Python test checks that they raise `TypeError`.
 - **Sanitizers:** ASan+UBSan and TSan on the new tests, as for the intersection work.
 
 ## Implementation phases
