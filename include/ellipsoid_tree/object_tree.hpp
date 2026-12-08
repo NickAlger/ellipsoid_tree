@@ -13,7 +13,10 @@
 /// volume, and decide each surviving leaf with the exact kernel from
 /// intersections.hpp. Because the narrow phase is the same kernel that
 /// intersects() calls, tree.collisions(q) returns exactly
-/// { i : intersects(q, tree.object(i)) }.
+/// { i : intersects(q, objects[i]) } for the objects the tree was built from.
+/// The tree does not keep those objects: it stores only what its queries
+/// read, in flat arrays laid out in tree order, and object(i) returns a
+/// reconstructed copy.
 ///
 /// collisions(query) returns the indices of objects intersecting the query
 /// (order unspecified); collisions_batch(...) runs many queries with

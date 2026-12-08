@@ -84,7 +84,19 @@ except where noted.
   point location in a 1e6-cell mesh 2.2x; self pairs of 3e5 ellipsoids 5.8x
   on 2 threads.
 
+- Leaf data lives in flat arrays laid out in tree order (box corners, ball
+  centers and radii, ellipsoid centers with Q and lambda, simplex vertices
+  with their affine maps), and trees no longer keep a copy of the objects.
+  Heap held by a tree of 1e6 objects in 3D: 324 -> 200 B/object for
+  ellipsoids, 484 -> 188 B/object for simplices; queries 9-27% faster on
+  the memory-sensitive benchmarks.
+
 ### Changed
+- Trees no longer store the objects they were built from: the caller
+  manages its objects. `objects()` is removed (C++ and Python), and
+  `object(i)` returns a copy reconstructed from the tree's data — exact for
+  points, boxes, balls and simplices; for ellipsoids Sigma = Q diag(lambda)
+  Q^T when precomputed, equal to the input up to rounding.
 - `self_collision_pairs` and `collision_pairs` return pairs in an order that
   may vary with the thread count (it was already unspecified).
 - Tree queries return exactly the brute-force result over `intersects`:

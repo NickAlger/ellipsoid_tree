@@ -36,7 +36,7 @@ Nothing here is compiled by the main CMake build or tested by CI.
 |---|---|
 | Phase 1: B1, B5, C3, E1, E2, D2, C2, D1 | Done (commits 33a5dfc to f178782) |
 | Phase 2: E3, E4, E5, C4 | Done (commits e9d1473 to 89ee5b5) |
-| A2 flat leaf storage | On branch `a2-flat-leaves`, not merged: 0–10% faster queries, but memory up 12% (ellipsoids) to 46% (simplices) while the objects are kept too. Waiting on the `keep_objects` decision. |
+| A2 flat leaf storage | Done (commits 19c5092, 85dc374): flat tree-order arrays, and trees no longer keep the objects (`objects()` removed, `object(i)` reconstructs). Heap per object, 1e6 in 3D: 324 -> 200 B (ellipsoids), 484 -> 188 B (simplices); queries 9-27% faster on memory-sensitive benchmarks. Note: RSS does not show the saving, since glibc keeps the freed input copy for reuse; measure live heap with mallinfo2. |
 | A1 compile-time dimension | Not planned (the user's call: compile cost, and doubts about the large-array regime). C4 uses fixed-size types only inside the ellipsoid kernel. |
 | Phase 3: C1, B2, B3/B4, B6 | Undecided |
 
