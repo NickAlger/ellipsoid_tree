@@ -104,7 +104,45 @@ inline std::vector<Simplex> kuhn_mesh(int d, int N, unsigned seed) {
     return out;
 }
 
+// Boxes: centers uniform, half-widths scale * h * U[0.4, 1.6] per axis.
+inline std::vector<AABB> random_boxes(int d, int N, unsigned seed, double scale = 1.0) {
+    std::mt19937 g(seed);
+    std::uniform_real_distribution<double> u(0, 1), ax(0.4, 1.6);
+    const double h = spacing(N, d) * scale;
+    std::vector<AABB> out; out.reserve(N);
+    for (int j = 0; j < N; ++j) {
+        Eigen::VectorXd c(d), w(d);
+        for (int i = 0; i < d; ++i) { c(i) = u(g); w(i) = h * ax(g); }
+        out.push_back(AABB{c - w, c + w});
+    }
+    return out;
+}
+
+// Free-standing simplices (queries): d+1 vertices within scale * h of a uniform center.
+inline std::vector<Simplex> random_simplices(int d, int N, unsigned seed, double scale = 1.0) {
+    std::mt19937 g(seed);
+    std::uniform_real_distribution<double> u(0, 1), v(-1.6, 1.6);
+    const double h = spacing(N, d) * scale;
+    std::vector<Simplex> out; out.reserve(N);
+    for (int j = 0; j < N; ++j) {
+        Eigen::VectorXd c(d); for (int i = 0; i < d; ++i) c(i) = u(g);
+        Eigen::MatrixXd V(d, d + 1);
+        for (int k = 0; k <= d; ++k) for (int i = 0; i < d; ++i) V(i, k) = c(i) + h * v(g);
+        out.push_back(Simplex{V});
+    }
+    return out;
+}
+
+// Queries of each kind, sized like leaves of a tree of N objects (M queries).
+template <class Q> std::vector<Q> make_queries(int d, int M, int N, unsigned seed);
+template <> inline std::vector<Point> make_queries<Point>(int d, int M, int, unsigned s) { return random_point_objs(d, M, s); }
+template <> inline std::vector<AABB> make_queries<AABB>(int d, int M, int N, unsigned s) { return random_boxes(d, M, s, std::pow(double(M) / N, 1.0 / d)); }
+template <> inline std::vector<Ball> make_queries<Ball>(int d, int M, int N, unsigned s) { return random_balls(d, M, s, std::pow(double(M) / N, 1.0 / d)); }
+template <> inline std::vector<Ellipsoid> make_queries<Ellipsoid>(int d, int M, int N, unsigned s) { return random_ellipsoids(d, M, s, std::pow(double(M) / N, 1.0 / d)); }
+template <> inline std::vector<Simplex> make_queries<Simplex>(int d, int M, int N, unsigned s) { return random_simplices(d, M, s, std::pow(double(M) / N, 1.0 / d)); }
+
 template <class Leaf> std::vector<Leaf> make_leaves(int d, int N, unsigned seed);
+template <> inline std::vector<AABB> make_leaves<AABB>(int d, int N, unsigned s) { return random_boxes(d, N, s); }
 template <> inline std::vector<Ellipsoid> make_leaves<Ellipsoid>(int d, int N, unsigned s) { return random_ellipsoids(d, N, s); }
 template <> inline std::vector<Ball> make_leaves<Ball>(int d, int N, unsigned s) { return random_balls(d, N, s); }
 template <> inline std::vector<Point> make_leaves<Point>(int d, int N, unsigned s) { return random_point_objs(d, N, s); }

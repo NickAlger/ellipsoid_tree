@@ -267,6 +267,19 @@ struct PointPair
     Eigen::VectorXd b;
 };
 
+// ||a - b|| by a plain loop: no temporaries, and the same rounding whether or
+// not the inputs are aligned (so fast paths and full results agree exactly).
+inline double diff_norm( const Eigen::Ref<const Eigen::VectorXd>& a, const Eigen::Ref<const Eigen::VectorXd>& b )
+{
+    double acc = 0.0;
+    for ( Eigen::Index k = 0; k < a.size(); ++k )
+    {
+        const double t = a(k) - b(k);
+        acc += t * t;
+    }
+    return std::sqrt(acc);
+}
+
 inline PointPair exact_closest( const PointRef& P, const PointRef& Q ) { return {P.x, Q.x}; }
 
 inline PointPair exact_closest( const PointRef& P, const AABBRef& B )
@@ -920,7 +933,7 @@ inline DistanceResult closest_unpolished( const RA& A, const RB& B, const Distan
     auto from_pair = [&]( PointPair pp )
     {
         DistanceResult r;
-        r.distance = (pp.a - pp.b).norm();
+        r.distance = diff_norm(pp.a, pp.b);
         r.bound    = r.distance;
         r.a_point  = std::move(pp.a);
         r.b_point  = std::move(pp.b);
@@ -1009,7 +1022,22 @@ template <class RA, class RB>
 inline double rank_closest( const RA& A, const RB& B, const DistanceOptions& raw,
                             double cap = std::numeric_limits<double>::infinity() )
 {
-    if constexpr ( has_kernel<RA, RB>::value )
+    // Allocation-free closed forms with the same arithmetic as closest().
+    if constexpr ( std::is_same<RA, PointRef>::value && std::is_same<RB, PointRef>::value )
+    {
+        return diff_norm(A.x, B.x);
+    }
+    else if constexpr ( std::is_same<RA, PointRef>::value && std::is_same<RB, AABBRef>::value )
+    {
+        double acc = 0.0;
+        for ( Eigen::Index k = 0; k < A.x.size(); ++k )
+        {
+            const double t = A.x(k) - std::min(std::max(A.x(k), B.lo(k)), B.hi(k));
+            acc += t * t;
+        }
+        return std::sqrt(acc); // 0 exactly when the point is in the box (the kernel's verdict)
+    }
+    else if constexpr ( has_kernel<RA, RB>::value )
     {
         if ( kernel(A, B) )
         {
