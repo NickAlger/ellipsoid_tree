@@ -384,12 +384,16 @@ struct PreparedQuery<Halfspace>
     auto with_ref( Fn&& fn ) const { return fn(HalfspaceRef{q.normal, q.offset}); }
 };
 
-// Node test between a query (or node) view and a node volume view: the exact
-// kernel, which is sound. Box-box needs nothing beyond the AABB screening
-// already done; a simplex query against a box node uses the AABB screening
-// alone (the LP would cost more than descending).
+// Node test between a query (or node) view and a node volume view. It only
+// has to be sound (never reject an overlap), so it may be weaker than exact.
+// The default is the exact kernel. Box-box needs nothing beyond the AABB
+// screening already done; a simplex query against a box node uses the AABB
+// screening alone (the LP would cost more than descending). Ellipsoid pairs
+// use the one-point K(s0) certificate: it prunes nearly everything the exact
+// test prunes, at a small fraction of the cost.
 template <class QRef, class NRef>
 inline bool node_test( const QRef& q, const NRef& n ) { return kernel(q, n); }
+inline bool node_test( const EllipsoidRef& q, const EllipsoidRef& n ) { return !ellipsoids_certified_disjoint(q, n); }
 inline bool node_test( const AABBRef&, const AABBRef& )    { return true; }
 inline bool node_test( const SimplexRef&, const AABBRef& ) { return true; }
 inline bool node_test( const AABBRef&, const SimplexRef& ) { return true; }

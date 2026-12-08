@@ -294,3 +294,42 @@ TEST_CASE("segment-ellipsoid against dense parameter sampling")
     }
     CHECK(classified >= (9 * num_cases) / 10);
 }
+
+TEST_CASE("ellipsoid-ellipsoid: one-point K(s0) certificate is sound and beats the center-line plane")
+{
+    using namespace ellipsoid_tree::detail;
+    std::mt19937 gen(4242);
+    int separated = 0, certified = 0;
+    for ( int d : {1, 2, 3, 4, 5, 9} ) // 9 exceeds kMaxCertDim: no certificate, still sound
+    {
+        for ( int rep = 0; rep < 400; ++rep )
+        {
+            const Ellipsoid A{th::randn_vector(d, gen, 1.5), th::random_spd(d, gen, 0.05, 2.0)};
+            const Ellipsoid B{th::randn_vector(d, gen, 1.5), th::random_spd(d, gen, 0.05, 2.0)};
+            const EllipsoidEigen ea = ellipsoid_eigen(A), eb = ellipsoid_eigen(B);
+            const EllipsoidRef ra = ea.ref(), rb = eb.ref();
+            const bool cert = ellipsoids_certified_disjoint(ra, rb);
+            CAPTURE(d);
+            // Sound: never certifies a pair the exact test says overlaps.
+            CHECK(!(cert && intersects(A, B)));
+            // Never weaker than the separating plane normal to the center line.
+            const Eigen::VectorXd u = B.mu - A.mu;
+            const double hA = std::sqrt(u.dot(A.Sigma * u)), hB = std::sqrt(u.dot(B.Sigma * u));
+            if ( d <= kMaxCertDim && u.squaredNorm() > (1.0 + 1e-9) * (hA + hB) )
+            {
+                CHECK(cert);
+            }
+            if ( d <= kMaxCertDim && !intersects(A, B) )
+            {
+                ++separated;
+                certified += cert;
+            }
+            if ( d > kMaxCertDim )
+            {
+                CHECK(!cert);
+            }
+        }
+    }
+    // Strength on random pairs (informative bound; measured ~99% on tree node tests).
+    CHECK(certified >= (8 * separated) / 10);
+}

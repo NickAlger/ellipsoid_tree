@@ -738,6 +738,98 @@ inline bool kernel( const BallRef& A, const HalfspaceRef& H )
 
 // ---- ellipsoid cells ----
 
+// One-point separation certificate for two ellipsoids (Gilitschenski &
+// Hanebeck 2014). In the form
+//   K(s) = 1 - d^T [ Sigma_A / (1-s) + Sigma_B / s ]^{-1} d,   d = mu_B - mu_A,
+// (the same function as the s(1-s) form in kernel() below), K(s) < 0 for any
+// s in (0,1) proves the ellipsoids are disjoint. This evaluates K once, at
+// s0 = h_B / (h_A + h_B) with h = sqrt(d^T Sigma d): by Cauchy-Schwarz the
+// certificate is never weaker than the separating plane normal to d. Cost is
+// one d x d Cholesky solve, with no allocation (falls back to "no
+// certificate" above kMaxCertDim). Returns true only when separation is proved.
+inline constexpr int kMaxCertDim = 8;
+inline bool ellipsoids_certified_disjoint( const EllipsoidRef& A, const EllipsoidRef& B )
+{
+    const int d = static_cast<int>(A.mu.size());
+    if ( d == 0 || d > kMaxCertDim )
+    {
+        return false;
+    }
+    double SA[kMaxCertDim * kMaxCertDim], SB[kMaxCertDim * kMaxCertDim], dm[kMaxCertDim], y[kMaxCertDim];
+    for ( int i = 0; i < d; ++i )
+    {
+        dm[i] = B.mu(i) - A.mu(i);
+        for ( int j = 0; j <= i; ++j )
+        {
+            double va = 0.0, vb = 0.0;
+            for ( int k = 0; k < d; ++k )
+            {
+                va += A.Q(i, k) * A.lambda(k) * A.Q(j, k);
+                vb += B.Q(i, k) * B.lambda(k) * B.Q(j, k);
+            }
+            SA[i * d + j] = va;  SA[j * d + i] = va;
+            SB[i * d + j] = vb;  SB[j * d + i] = vb;
+        }
+    }
+    double ha = 0.0, hb = 0.0;
+    for ( int i = 0; i < d; ++i )
+    {
+        for ( int j = 0; j < d; ++j )
+        {
+            ha += dm[i] * SA[i * d + j] * dm[j];
+            hb += dm[i] * SB[i * d + j] * dm[j];
+        }
+    }
+    ha = std::sqrt(std::max(ha, 0.0));
+    hb = std::sqrt(std::max(hb, 0.0));
+    if ( !(ha + hb > 0.0) )
+    {
+        return false;
+    }
+    const double s = std::min(std::max(hb / (ha + hb), 1e-12), 1.0 - 1e-12);
+    // M = Sigma_A / (1-s) + Sigma_B / s, Cholesky in place (lower triangle of SA).
+    double* M = SA;
+    for ( int i = 0; i < d * d; ++i )
+    {
+        M[i] = M[i] / (1.0 - s) + SB[i] / s;
+    }
+    double q = 0.0;
+    for ( int j = 0; j < d; ++j )
+    {
+        double v = M[j * d + j];
+        for ( int k = 0; k < j; ++k )
+        {
+            v -= M[j * d + k] * M[j * d + k];
+        }
+        if ( !(v > 0.0) )
+        {
+            return false; // degenerate: no certificate
+        }
+        v = std::sqrt(v);
+        M[j * d + j] = v;
+        for ( int i = j + 1; i < d; ++i )
+        {
+            double w = M[i * d + j];
+            for ( int k = 0; k < j; ++k )
+            {
+                w -= M[i * d + k] * M[j * d + k];
+            }
+            M[i * d + j] = w / v;
+        }
+    }
+    for ( int i = 0; i < d; ++i )
+    {
+        double w = dm[i];
+        for ( int k = 0; k < i; ++k )
+        {
+            w -= M[i * d + k] * y[k];
+        }
+        y[i] = w / M[i * d + i];
+        q += y[i] * y[i];
+    }
+    return q > 1.0; // K(s0) = 1 - q < 0
+}
+
 // Exact ellipsoid-ellipsoid overlap (criterion of Gilitschenski & Hanebeck 2014;
 // K is convex on (0, 1); cf. the concave contact function of Perram & Wertheim 1985). With
 // S = Sigma_B^{-1/2}, the symmetric eigendecomposition S Sigma_A S = P diag(l) P^T
@@ -746,8 +838,8 @@ inline bool kernel( const BallRef& A, const HalfspaceRef& H )
 //   K(s) = 1 - s(1-s) * sum_i v_i^2 / (1 + s (l_i - 1))
 // is nonnegative. Any s with K(s) < 0 certifies separation, so the
 // minimization exits early on that evidence. Two cheap certificates run
-// first: disjoint bounding boxes, and a separating hyperplane normal to the
-// center line.
+// first: disjoint bounding boxes, and one evaluation of K at s0
+// (ellipsoids_certified_disjoint).
 inline bool kernel( const EllipsoidRef& A, const EllipsoidRef& B )
 {
     Eigen::VectorXd wa = ellipsoid_half_widths(A);
@@ -758,10 +850,17 @@ inline bool kernel( const EllipsoidRef& A, const EllipsoidRef& B )
     {
         return false;
     }
-    const Eigen::VectorXd u = B.mu - A.mu;
-    if ( u.squaredNorm() > ellipsoid_support(A, u) + ellipsoid_support(B, u) )
+    if ( ellipsoids_certified_disjoint(A, B) )
     {
         return false;
+    }
+    if ( static_cast<int>(A.mu.size()) > kMaxCertDim )
+    {
+        const Eigen::VectorXd u = B.mu - A.mu;
+        if ( u.squaredNorm() > ellipsoid_support(A, u) + ellipsoid_support(B, u) )
+        {
+            return false;
+        }
     }
 
     Eigen::MatrixXd S = B.Q * B.lambda.cwiseSqrt().cwiseInverse().asDiagonal() * B.Q.transpose();
