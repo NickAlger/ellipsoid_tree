@@ -3,9 +3,9 @@ message: "If you use this software, please cite it as below."
 title: "ellipsoid_tree: exact ellipsoid intersection tests and spatial trees"
 abstract: >-
   A header-only C++17 library (with Python bindings) for exact intersection
-  tests over points, boxes, balls, ellipsoids, and simplices in n dimensions,
-  with bounding volume hierarchies (box, ball and ellipsoid nodes) for
-  accelerated single-object and tree-vs-tree queries.
+  tests and closest/farthest distances over points, boxes, balls, ellipsoids,
+  and simplices in n dimensions, with bounding volume hierarchies (box, ball
+  and ellipsoid nodes) for accelerated single-object and tree-vs-tree queries.
 type: software
 authors:
   - family-names: Alger

@@ -1,10 +1,12 @@
 # ellipsoid_tree
 
-**Exact intersection tests and bounding volume hierarchies for ellipsoids and friends.**
-Points, boxes, balls, ellipsoids, and simplices in R^d; single pairs,
-tree-accelerated queries, and tree-vs-tree sweeps, with box, ball or
-ellipsoid tree nodes. Header-only C++17 with Python bindings; Eigen is the
-only dependency.
+**Exact intersection tests, distances, and bounding volume hierarchies for ellipsoids and friends.**
+Points, boxes, balls, ellipsoids, and simplices in R^d. Does it intersect,
+how close is it, how far does it reach, and which points realize that: for
+single pairs, against a whole family through a tree, and between two
+families at once, with box, ball or ellipsoid tree nodes. Every tree query
+returns exactly what a brute-force loop would. Header-only C++17 with Python
+bindings; Eigen is the only dependency.
 
 [![CI](https://github.com/NickAlger/ellipsoid_tree/actions/workflows/ci.yml/badge.svg)](https://github.com/NickAlger/ellipsoid_tree/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-API%20reference-blue)](https://nickalger.github.io/ellipsoid_tree/)
@@ -42,7 +44,7 @@ per-node volumes differ. (`SimplexMesh` adds mesh connectivity on top of an
 `AABBTree<Simplex>`.)
 
 **Intersections at three levels**, all built from one table of exact
-pairwise tests:
+pairwise tests ([below](#the-intersection-table)):
 
 | level | call | what you get |
 | --- | --- | --- |
@@ -56,8 +58,9 @@ the input to [batch picking](docs/examples/batch_picking.md). Tree × tree
 over two meshes' cell trees is [mesh × mesh collision](docs/examples/mesh_mesh.md),
 the kernel of supermeshing.
 
-**Distances at the same three levels.** Closest and farthest distances,
-each with a pair of points realizing it and a certified bound:
+**Distances at the same three levels**, built from one table of pairwise
+distance routines ([below](#the-distance-tables)). Each result is a
+distance, a pair of points realizing it, and a certified bound:
 
 | level | call | what you get |
 | --- | --- | --- |
@@ -65,15 +68,13 @@ each with a pair of points realizing it and a certified bound:
 | tree × object | `tree.closest(B)`, `tree.farthest(B)`, `tree.closest_k(B, k)` | the closest (farthest) objects of a family, by best-first branch and bound |
 | tree × tree | `closest_pair(T1, T2)`, `farthest_pair(T1, T2)`, `self_closest_pair(T)` | the closest (farthest) pair between two families, or within one |
 
-Closest distances are supported for every pair of shapes and are exactly 0
-whenever `intersects` says the objects meet. Closed forms cover point, box,
-ball, segment and halfspace pairs; everything else runs GJK on the shapes'
-support functions, with a Newton pass that brings witness points on curved
-objects to full precision (`DistanceOptions::polish`). Farthest distances
-reduce to farthest points from vertices and are supported for every pair
-except box–ellipsoid and ellipsoid–ellipsoid. Tree queries return exactly
-what a brute-force loop over the same pairwise routine returns. See the
-[distance query example](docs/examples/distance_queries.md).
+<p align="center">
+<img src="docs/img/distance_queries__distance_queries.svg" width="520">
+</p>
+
+*Closest (green) and farthest (vermillion) objects of a triangle and of a
+point, with the pairs of points realizing each distance
+([example](docs/examples/distance_queries.md)).*
 
 ## The intersection table
 
@@ -102,21 +103,80 @@ kernel shared by `intersects` and the trees, and every volume used only for
 pruning is padded by a relative √ε, so tree queries return exactly what a
 brute-force loop over `intersects` returns — exact tangencies included.
 
-**Node families.** Box nodes are exact unions (min/max), cheapest to test and
-the default choice. Ball and ellipsoid nodes are fitted around their leaves
-(by default from all leaves under the node; `FitMode::from_children` merges
-child volumes instead for O(n) fitting), and every node also keeps its box,
-which screens first. Ellipsoid nodes are refined toward the minimum-volume
+## The distance tables
+
+The algorithm behind each cell of `closest_points` and `farthest_points`.
+Every routine returns a pair of points realizing the distance and a
+certified bound on the true value: a lower bound for closest distances, an
+upper bound for farthest ones. Closed forms and one-dimensional solves are
+exact to rounding; iterative cells stop when the certified bracket is
+within `DistanceOptions::tolerance` (relative to the objects' scale).
+
+**Closest distance and points.** Supported for every pair. The distance is
+exactly 0 whenever `intersects` says the objects meet, and positive
+otherwise.
+
+| closest | `Point` | `AABB` | `Ball` | `Ellipsoid` | `Simplex` |
+| --- | --- | --- | --- | --- | --- |
+| **`Point`** | direct | clamp to the box | along the center line | projection: 1D secular equation (Newton) | face-enumeration projection |
+| **`AABB`** | | per-coordinate interval gaps | clamp the center, then step in by r | GJK + Newton polish | GJK |
+| **`Ball`** | | | along the center line | point–ellipsoid from the center, then step in by r | face-enumeration projection of the center, then step in by r |
+| **`Ellipsoid`** | | | | GJK + Newton polish | GJK + Newton polish |
+| **`Simplex`** | | | | | GJK |
+
+GJK runs on the Minkowski difference using only the two shapes' support
+functions; each step also gives a certified lower bound from the current
+separating direction. On polytope pairs it ends exactly on the closest faces.
+When an ellipsoid is involved, a final Newton pass on the optimality
+conditions brings the witness points to full precision
+(`DistanceOptions::polish`, on by default). Query-only columns: a `Segment`
+uses projection for points and balls and GJK otherwise; a `Halfspace` is one
+support-function evaluation against everything.
+
+**Farthest distance and points.** The maximum of the distance over a polytope
+is attained at a vertex, so every supported cell reduces to farthest points
+from a point.
+
+| farthest | `Point` | `AABB` | `Ball` | `Ellipsoid` | `Simplex` |
+| --- | --- | --- | --- | --- | --- |
+| **`Point`** | direct | farthest corner, per coordinate | center distance + r | trust-region problem: 1D dual with a certified bound, then Newton | farthest vertex |
+| **`AABB`** | | per-coordinate interval ends | farthest corner from the center + r | — (NP-hard in general dimension) | farthest corner from each vertex |
+| **`Ball`** | | | center distance + r₁ + r₂ | point–ellipsoid from the center + r | farthest vertex from the center + r |
+| **`Ellipsoid`** | | | | — (nonconvex; no robust exact method) | point–ellipsoid from each vertex |
+| **`Simplex`** | | | | | farthest pair of vertices |
+
+A `Segment` is a simplex with two vertices; halfspaces are unbounded.
+Unsupported pairs do not compile in C++ and raise `TypeError` in Python. The
+[references](docs/references.md#closest-and-farthest-distances) explain the
+methods and the two exclusions.
+
+**Tree queries.** `tree.closest`, `tree.farthest` and their `_k` and batch
+forms search the tree best-first, pruning with certified bounds on each
+node, and return exactly what a brute-force loop over the pairwise routine
+returns: same objects, distances and points, ties broken by index.
+
+## Node families
+
+Box nodes are exact unions (min/max) and the cheapest to test. Ball and
+ellipsoid nodes are fitted around their leaves (by default from all leaves
+under the node; `FitMode::from_children` merges child volumes instead, for
+O(n) fitting), and every node also keeps its box, which is tested first.
+Ellipsoid nodes are refined toward the minimum-volume
 ([Löwner–John](docs/references.md#minimum-volume-enclosing-ellipsoids))
 ellipsoid of their leaves and ball nodes toward the
-[smallest enclosing ball](docs/references.md#smallest-enclosing-balls), by Frank–Wolfe steps on an exact farthest-point oracle
-(`shape_iterations`, default 20; 0 gives the cheaper moment-matched /
-box-centered fits); either way each node is scaled to contain its leaves
-exactly. Trees of ellipsoids or balls can be resized
-cheaply: `tree.rescale(factor)` keeps the topology and eigendecompositions
-and refits only the node volumes.
+[smallest enclosing ball](docs/references.md#smallest-enclosing-balls), by
+Frank–Wolfe steps on an exact farthest-point oracle (`shape_iterations`,
+default 20; 0 gives the cheaper moment-matched / box-centered fits). Either
+way each node is then scaled to contain its leaves exactly. Trees of
+ellipsoids or balls can be resized cheaply: `tree.rescale(factor)` keeps the
+topology and eigendecompositions and refits only the node volumes.
 
-## Beyond intersections
+Which family is fastest depends on the data. In our benchmarks box nodes were
+usually fastest to query, with ball nodes close behind; ellipsoid nodes bound
+anisotropic clusters more tightly but cost more per test. Since all three
+return identical results, switching is a one-word change worth measuring.
+
+## Also included
 
 - **Simplicial meshes** (`SimplexMesh`): point location with barycentric
   coordinates, closest boundary point, CG1 finite element evaluation,
@@ -138,10 +198,12 @@ using namespace ellipsoid_tree;
 
 Ellipsoid A{mu_a, Sigma_a}, B{mu_b, Sigma_b};
 bool overlap = intersects(A, B);              // optional: intersects(A, B, tau)
+DistanceResult d = closest_points(A, B);      // distance, a_point, b_point, certified lower bound
 
 AABBTree tree(family_of_ellipsoids);          // AABBTree<Ellipsoid>; or BallTree, EllipsoidTree
 std::vector<int> hits = tree.collisions(some_box);
 ObjectDistance near = tree.closest(some_box);  // index, distance, and the two closest points
+PairDistance gap = closest_pair(tree, other_tree);  // closest pair between two families
 auto batches = pick_batches(tree);
 
 BuildOptions opts;
@@ -149,6 +211,18 @@ opts.tau = 2.0;                               // enlarge every ellipsoid at buil
 opts.shape_iterations = 0;                    // cheaper build, looser node ellipsoids
 EllipsoidTree big(family_of_ellipsoids, opts);
 big.rescale(0.5);                             // ... and shrink them again, cheaply
+```
+
+```python
+import numpy as np
+import ellipsoid_tree as et
+
+tree = et.EllipsoidTree.from_ellipsoids(mus, Sigmas)   # mus (n, d), Sigmas (n, d, d)
+hits = tree.collisions(et.Ball(np.zeros(d), 0.5))
+near = tree.closest(et.Simplex(V))                     # .index, .distance, .query_point, .object_point
+batch = tree.point_closest_batch(X)                    # arrays: .index (m,), .distance (m,), .object_point (m, d)
+r = et.closest_points(et.Point(p), et.Ellipsoid(mu, Sigma))
+pairs = et.collision_pairs(tree, et.AABBTree.from_points(Y))
 ```
 
 ## Installing
@@ -167,12 +241,10 @@ as fallback when building this repo standalone.
 **Python** — `pip install ellipsoid-tree` (or `pip install git+https://github.com/NickAlger/ellipsoid_tree`)
 builds the `ellipsoid_tree` module via scikit-build-core; points are rows (`(n, d)`
 arrays, scipy-style), and figures render inline in Jupyter. You pick the tree type
-by its class and the leaf type by what you pass in:
-`et.EllipsoidTree([et.Simplex(V0), ...])`, `et.BallTree.from_points(X)`,
-`et.AABBTree.from_ellipsoids(mus, Sigmas, tau=2.0)`, `et.collision_pairs(A, B)`
-for any two trees, and distance queries: `et.closest_points(a, b)`,
-`tree.closest(q)`, `tree.farthest_k(q, k)`, `tree.point_closest_batch(X)`
-(arrays of indices, distances and points), `et.closest_pair(A, B)`. Alternatively,
+by its class and the leaf type by what you pass in
+(`et.EllipsoidTree([et.Simplex(V0), ...])`, `et.BallTree.from_points(X)`,
+`et.AABBTree.from_ellipsoids(mus, Sigmas, tau=2.0)`); every C++ query above has
+the same name in Python. Alternatively,
 build the module without pip via
 `cmake -B build -DELLIPSOID_TREE_BUILD_PYTHON=ON && cmake --build build --target ellipsoid_tree_python`.
 For a worked walkthrough, see the [Python quickstart notebook](examples/python_batch_picking.ipynb).

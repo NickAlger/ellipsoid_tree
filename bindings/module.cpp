@@ -135,7 +135,7 @@ def self_closest_pair(tree, **options):
 
 PYBIND11_MODULE(ellipsoid_tree, m)
 {
-    m.doc() = "ellipsoid_tree: exact intersection tests and bounding volume hierarchies.\n\n"
+    m.doc() = "ellipsoid_tree: exact intersection tests, distances, and bounding volume hierarchies.\n\n"
               "Trees are named by their node volumes (AABBTree, BallTree, EllipsoidTree) and\n"
               "hold leaves of one type (Point, AABB, Ball, Ellipsoid, Simplex).\n"
               "Array convention: points are rows — point sets are (n, d), simplex\n"
