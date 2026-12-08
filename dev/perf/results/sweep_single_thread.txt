@@ -1,0 +1,84 @@
+family=AABB leaf=Simplex d=2 N=10082 sc=pointloc threads=1 iters=20 fc=0 build=0.0121 mem_mb=3.5 M=100000 query=0.0761 us_per_q=0.761 hits_per_q=1.00
+family=AABB leaf=Ellipsoid d=2 N=10000 sc=pointloc threads=1 iters=20 fc=0 build=0.0107 mem_mb=2.9 M=100000 query=0.1149 us_per_q=1.149 hits_per_q=3.13
+family=Ball leaf=Ellipsoid d=2 N=10000 sc=pointloc threads=1 iters=20 fc=0 build=0.2943 mem_mb=3.4 M=100000 query=0.0961 us_per_q=0.961 hits_per_q=3.13
+family=AABB leaf=Ellipsoid d=2 N=10000 sc=range threads=1 iters=20 fc=0 build=0.0105 mem_mb=2.9 M=20000 query=0.4213 us_per_q=21.067 hits_per_q=12.57
+family=Ball leaf=Ellipsoid d=2 N=10000 sc=range threads=1 iters=20 fc=0 build=0.2962 mem_mb=3.4 M=20000 query=0.4570 us_per_q=22.851 hits_per_q=12.57
+family=AABB leaf=Ellipsoid d=2 N=10000 sc=selfpairs threads=1 iters=20 fc=0 build=0.0103 mem_mb=2.9 query=0.0670 pairs=62969 ns_per_obj=6700.5
+family=AABB leaf=Ellipsoid d=2 N=10000 sc=closest threads=1 iters=20 fc=0 build=0.0099 mem_mb=2.9 M=20000 query=0.1587 us_per_q=7.936 mean_dist=6.49e-05
+family=AABB leaf=Simplex d=2 N=10082 sc=closest threads=1 iters=20 fc=0 build=0.0112 mem_mb=3.5 M=20000 query=0.1456 us_per_q=7.281 mean_dist=0
+family=AABB leaf=Ellipsoid d=2 N=10000 sc=selfclosest threads=1 iters=20 fc=0 build=0.0105 mem_mb=2.9 query=0.6270 dist=0
+family=AABB leaf=Ball d=2 N=10000 sc=farthest threads=1 iters=20 fc=0 build=0.0071 mem_mb=1.8 M=20000 query=0.0375 us_per_q=1.873
+family=AABB leaf=Simplex d=2 N=100352 sc=pointloc threads=1 iters=20 fc=0 build=0.1476 mem_mb=32.7 M=100000 query=0.1339 us_per_q=1.339 hits_per_q=1.00
+family=AABB leaf=Ellipsoid d=2 N=100000 sc=pointloc threads=1 iters=20 fc=0 build=0.1661 mem_mb=27.7 M=100000 query=0.2276 us_per_q=2.276 hits_per_q=3.13
+family=Ball leaf=Ellipsoid d=2 N=100000 sc=pointloc threads=1 iters=20 fc=0 build=4.0703 mem_mb=33.3 M=100000 query=0.2073 us_per_q=2.073 hits_per_q=3.13
+family=AABB leaf=Ellipsoid d=2 N=100000 sc=range threads=1 iters=20 fc=0 build=0.1777 mem_mb=27.7 M=20000 query=0.5753 us_per_q=28.766 hits_per_q=12.69
+family=Ball leaf=Ellipsoid d=2 N=100000 sc=range threads=1 iters=20 fc=0 build=4.3867 mem_mb=33.3 M=20000 query=0.7522 us_per_q=37.609 hits_per_q=12.69
+family=AABB leaf=Ellipsoid d=2 N=100000 sc=selfpairs threads=1 iters=20 fc=0 build=0.1559 mem_mb=27.7 query=0.7054 pairs=633663 ns_per_obj=7054.3
+family=AABB leaf=Ellipsoid d=2 N=100000 sc=closest threads=1 iters=20 fc=0 build=0.1532 mem_mb=27.7 M=20000 query=0.1969 us_per_q=9.846 mean_dist=2.07e-05
+family=AABB leaf=Simplex d=2 N=100352 sc=closest threads=1 iters=20 fc=0 build=0.1439 mem_mb=32.7 M=20000 query=0.1736 us_per_q=8.678 mean_dist=0
+family=AABB leaf=Ellipsoid d=2 N=100000 sc=selfclosest threads=1 iters=20 fc=0 build=0.1484 mem_mb=27.7 query=6.1928 dist=0
+family=AABB leaf=Ball d=2 N=100000 sc=farthest threads=1 iters=20 fc=0 build=0.1179 mem_mb=16.6 M=20000 query=0.0471 us_per_q=2.353
+family=AABB leaf=Simplex d=2 N=999698 sc=pointloc threads=1 iters=20 fc=0 build=1.9241 mem_mb=324.1 M=100000 query=0.2311 us_per_q=2.311 hits_per_q=1.00
+family=AABB leaf=Ellipsoid d=2 N=1000000 sc=pointloc threads=1 iters=20 fc=0 build=2.6892 mem_mb=276.1 M=100000 query=0.3561 us_per_q=3.561 hits_per_q=3.14
+family=Ball leaf=Ellipsoid d=2 N=1000000 sc=pointloc threads=1 iters=20 fc=0 build=50.5108 mem_mb=332.1 M=100000 query=0.3228 us_per_q=3.228 hits_per_q=3.14
+family=AABB leaf=Ellipsoid d=2 N=1000000 sc=range threads=1 iters=20 fc=0 build=2.5464 mem_mb=276.1 M=20000 query=0.6036 us_per_q=30.182 hits_per_q=12.78
+family=Ball leaf=Ellipsoid d=2 N=1000000 sc=range threads=1 iters=20 fc=0 build=49.5484 mem_mb=332.1 M=20000 query=0.6848 us_per_q=34.241 hits_per_q=12.78
+family=AABB leaf=Ellipsoid d=2 N=1000000 sc=selfpairs threads=1 iters=20 fc=0 build=2.4388 mem_mb=276.1 query=7.2935 pairs=6370954 ns_per_obj=7293.5
+family=AABB leaf=Ellipsoid d=2 N=1000000 sc=closest threads=1 iters=20 fc=0 build=2.4792 mem_mb=276.1 M=20000 query=0.2696 us_per_q=13.480 mean_dist=6e-06
+family=AABB leaf=Simplex d=2 N=999698 sc=closest threads=1 iters=20 fc=0 build=1.9083 mem_mb=324.1 M=20000 query=0.2347 us_per_q=11.736 mean_dist=0
+family=AABB leaf=Ellipsoid d=2 N=1000000 sc=selfclosest threads=1 iters=20 fc=0 build=2.5461 mem_mb=276.1 query=61.1027 dist=0
+family=AABB leaf=Ball d=2 N=1000000 sc=farthest threads=1 iters=20 fc=0 build=1.9885 mem_mb=164.2 M=20000 query=0.0539 us_per_q=2.693
+family=Ellipsoid leaf=Ellipsoid d=2 N=10000 sc=pointloc threads=1 iters=20 fc=0 build=0.6636 mem_mb=4.3 M=100000 query=0.1736 us_per_q=1.736 hits_per_q=3.13
+family=Ellipsoid leaf=Ellipsoid d=2 N=10000 sc=range threads=1 iters=20 fc=0 build=0.6809 mem_mb=4.3 M=20000 query=0.8500 us_per_q=42.501 hits_per_q=12.57
+family=Ellipsoid leaf=Ellipsoid d=2 N=10000 sc=selfpairs threads=1 iters=20 fc=0 build=0.6758 mem_mb=4.4 query=0.1590 pairs=62969 ns_per_obj=15899.0
+family=Ellipsoid leaf=Ellipsoid d=2 N=10000 sc=closest threads=1 iters=20 fc=0 build=0.6612 mem_mb=4.3 M=20000 query=0.1912 us_per_q=9.558 mean_dist=6.49e-05
+family=Ball leaf=Ellipsoid d=2 N=10000 sc=selfpairs threads=1 iters=20 fc=0 build=0.2886 mem_mb=3.5 query=0.0650 pairs=62969 ns_per_obj=6497.2
+family=Ball leaf=Ellipsoid d=2 N=10000 sc=closest threads=1 iters=20 fc=0 build=0.2918 mem_mb=3.4 M=20000 query=0.1314 us_per_q=6.570 mean_dist=6.49e-05
+family=Ellipsoid leaf=Ellipsoid d=2 N=100000 sc=pointloc threads=1 iters=20 fc=0 build=8.1650 mem_mb=41.4 M=100000 query=0.2861 us_per_q=2.861 hits_per_q=3.13
+family=Ellipsoid leaf=Ellipsoid d=2 N=100000 sc=range threads=1 iters=20 fc=0 build=8.1370 mem_mb=41.4 M=20000 query=1.0523 us_per_q=52.613 hits_per_q=12.69
+family=Ellipsoid leaf=Ellipsoid d=2 N=100000 sc=selfpairs threads=1 iters=20 fc=0 build=8.4550 mem_mb=41.4 query=1.7093 pairs=633663 ns_per_obj=17093.4
+family=Ellipsoid leaf=Ellipsoid d=2 N=100000 sc=closest threads=1 iters=20 fc=0 build=8.1457 mem_mb=41.4 M=20000 query=0.2892 us_per_q=14.458 mean_dist=2.07e-05
+family=Ball leaf=Ellipsoid d=2 N=100000 sc=selfpairs threads=1 iters=20 fc=0 build=3.8494 mem_mb=33.3 query=0.6909 pairs=633663 ns_per_obj=6909.1
+family=Ball leaf=Ellipsoid d=2 N=100000 sc=closest threads=1 iters=20 fc=0 build=3.7901 mem_mb=33.3 M=20000 query=0.1782 us_per_q=8.912 mean_dist=2.07e-05
+family=AABB leaf=Simplex d=3 N=10368 sc=pointloc threads=1 iters=20 fc=0 build=0.0155 mem_mb=5.1 M=100000 query=0.1637 us_per_q=1.637 hits_per_q=1.00
+family=AABB leaf=Ellipsoid d=3 N=10000 sc=pointloc threads=1 iters=20 fc=0 build=0.0144 mem_mb=4.0 M=100000 query=0.2150 us_per_q=2.150 hits_per_q=3.95
+family=Ball leaf=Ellipsoid d=3 N=10000 sc=pointloc threads=1 iters=20 fc=0 build=0.4349 mem_mb=4.7 M=100000 query=0.1751 us_per_q=1.751 hits_per_q=3.95
+family=AABB leaf=Ellipsoid d=3 N=10000 sc=range threads=1 iters=20 fc=0 build=0.0141 mem_mb=4.0 M=20000 query=1.7152 us_per_q=85.760 hits_per_q=31.00
+family=Ball leaf=Ellipsoid d=3 N=10000 sc=range threads=1 iters=20 fc=0 build=0.4332 mem_mb=4.7 M=20000 query=1.6043 us_per_q=80.216 hits_per_q=31.00
+family=AABB leaf=Ellipsoid d=3 N=10000 sc=selfpairs threads=1 iters=20 fc=0 build=0.0146 mem_mb=4.0 query=0.2841 pairs=154676 ns_per_obj=28410.0
+family=AABB leaf=Ellipsoid d=3 N=10000 sc=closest threads=1 iters=20 fc=0 build=0.0144 mem_mb=4.0 M=20000 query=0.3710 us_per_q=18.551 mean_dist=0.000105
+family=AABB leaf=Simplex d=3 N=10368 sc=closest threads=1 iters=20 fc=0 build=0.0154 mem_mb=5.1 M=20000 query=0.5687 us_per_q=28.436 mean_dist=0
+family=AABB leaf=Ellipsoid d=3 N=10000 sc=selfclosest threads=1 iters=20 fc=0 build=0.0142 mem_mb=4.0 query=7.2172 dist=0
+family=AABB leaf=Ball d=3 N=10000 sc=farthest threads=1 iters=20 fc=0 build=0.0075 mem_mb=2.2 M=20000 query=0.1058 us_per_q=5.292
+family=AABB leaf=Simplex d=3 N=105456 sc=pointloc threads=1 iters=20 fc=0 build=0.1935 mem_mb=49.9 M=100000 query=0.2934 us_per_q=2.934 hits_per_q=1.00
+family=AABB leaf=Ellipsoid d=3 N=100000 sc=pointloc threads=1 iters=20 fc=0 build=0.2052 mem_mb=38.9 M=100000 query=0.4693 us_per_q=4.693 hits_per_q=4.08
+family=Ball leaf=Ellipsoid d=3 N=100000 sc=pointloc threads=1 iters=20 fc=0 build=6.1537 mem_mb=46.1 M=100000 query=0.3888 us_per_q=3.888 hits_per_q=4.08
+family=AABB leaf=Ellipsoid d=3 N=100000 sc=range threads=1 iters=20 fc=0 build=0.2775 mem_mb=38.9 M=20000 query=2.3908 us_per_q=119.540 hits_per_q=32.98
+family=Ball leaf=Ellipsoid d=3 N=100000 sc=range threads=1 iters=20 fc=0 build=5.4376 mem_mb=46.1 M=20000 query=2.3543 us_per_q=117.717 hits_per_q=32.98
+family=AABB leaf=Ellipsoid d=3 N=100000 sc=selfpairs threads=1 iters=20 fc=0 build=0.2035 mem_mb=38.9 query=3.1717 pairs=1652514 ns_per_obj=31716.6
+family=AABB leaf=Ellipsoid d=3 N=100000 sc=closest threads=1 iters=20 fc=0 build=0.2199 mem_mb=38.9 M=20000 query=0.5309 us_per_q=26.543 mean_dist=3.2e-05
+family=AABB leaf=Simplex d=3 N=105456 sc=closest threads=1 iters=20 fc=0 build=0.1986 mem_mb=49.9 M=20000 query=0.6911 us_per_q=34.557 mean_dist=0
+family=AABB leaf=Ellipsoid d=3 N=100000 sc=selfclosest threads=1 iters=20 fc=0 build=0.2268 mem_mb=38.9 query=78.1477 dist=0
+family=AABB leaf=Ball d=3 N=100000 sc=farthest threads=1 iters=20 fc=0 build=0.1343 mem_mb=20.6 M=20000 query=0.1180 us_per_q=5.902
+family=AABB leaf=Simplex d=3 N=998250 sc=pointloc threads=1 iters=20 fc=0 build=2.4251 mem_mb=471.2 M=100000 query=0.6274 us_per_q=6.274 hits_per_q=1.00
+family=AABB leaf=Ellipsoid d=3 N=1000000 sc=pointloc threads=1 iters=20 fc=0 build=3.4769 mem_mb=388.1 M=100000 query=0.8087 us_per_q=8.087 hits_per_q=4.14
+family=Ball leaf=Ellipsoid d=3 N=1000000 sc=pointloc threads=1 iters=20 fc=0 build=73.9668 mem_mb=460.1 M=100000 query=0.6902 us_per_q=6.902 hits_per_q=4.14
+family=AABB leaf=Ellipsoid d=3 N=1000000 sc=range threads=1 iters=20 fc=0 build=2.9463 mem_mb=388.1 M=20000 query=2.9560 us_per_q=147.799 hits_per_q=33.86
+family=Ball leaf=Ellipsoid d=3 N=1000000 sc=range threads=1 iters=20 fc=0 build=76.4435 mem_mb=460.1 M=20000 query=2.6111 us_per_q=130.554 hits_per_q=33.86
+family=AABB leaf=Ellipsoid d=3 N=1000000 sc=selfpairs threads=1 iters=20 fc=0 build=3.0952 mem_mb=388.1 query=33.3039 pairs=16969467 ns_per_obj=33303.9
+family=AABB leaf=Ellipsoid d=3 N=1000000 sc=closest threads=1 iters=20 fc=0 build=3.2853 mem_mb=388.1 M=20000 query=0.6385 us_per_q=31.925 mean_dist=1.15e-05
+family=AABB leaf=Simplex d=3 N=998250 sc=closest threads=1 iters=20 fc=0 build=2.3562 mem_mb=471.2 M=20000 query=0.8003 us_per_q=40.016 mean_dist=0
+Terminated
+family=AABB leaf=Ball d=3 N=1000000 sc=farthest threads=1 iters=20 fc=0 build=2.2637 mem_mb=204.1 M=20000 query=0.1007 us_per_q=5.034
+family=Ellipsoid leaf=Ellipsoid d=3 N=10000 sc=pointloc threads=1 iters=20 fc=0 build=1.2285 mem_mb=6.6 M=100000 query=0.3552 us_per_q=3.552 hits_per_q=3.95
+family=Ellipsoid leaf=Ellipsoid d=3 N=10000 sc=range threads=1 iters=20 fc=0 build=1.2251 mem_mb=6.6 M=20000 query=3.7685 us_per_q=188.426 hits_per_q=31.00
+family=Ellipsoid leaf=Ellipsoid d=3 N=10000 sc=selfpairs threads=1 iters=20 fc=0 build=1.2838 mem_mb=6.6 query=0.8156 pairs=154676 ns_per_obj=81558.5
+family=Ellipsoid leaf=Ellipsoid d=3 N=10000 sc=closest threads=1 iters=20 fc=0 build=1.2287 mem_mb=6.6 M=20000 query=0.3749 us_per_q=18.745 mean_dist=0.000105
+family=Ball leaf=Ellipsoid d=3 N=10000 sc=selfpairs threads=1 iters=20 fc=0 build=0.4389 mem_mb=4.7 query=0.2761 pairs=154676 ns_per_obj=27609.6
+family=Ball leaf=Ellipsoid d=3 N=10000 sc=closest threads=1 iters=20 fc=0 build=0.4370 mem_mb=4.7 M=20000 query=0.2713 us_per_q=13.566 mean_dist=0.000105
+family=Ellipsoid leaf=Ellipsoid d=3 N=100000 sc=pointloc threads=1 iters=20 fc=0 build=14.7421 mem_mb=63.8 M=100000 query=0.5911 us_per_q=5.911 hits_per_q=4.08
+family=Ellipsoid leaf=Ellipsoid d=3 N=100000 sc=range threads=1 iters=20 fc=0 build=14.7139 mem_mb=63.8 M=20000 query=4.8028 us_per_q=240.142 hits_per_q=32.98
+family=Ellipsoid leaf=Ellipsoid d=3 N=100000 sc=selfpairs threads=1 iters=20 fc=0 build=15.4387 mem_mb=63.8 query=9.4605 pairs=1652514 ns_per_obj=94605.1
+family=Ellipsoid leaf=Ellipsoid d=3 N=100000 sc=closest threads=1 iters=20 fc=0 build=14.3272 mem_mb=63.8 M=20000 query=0.5594 us_per_q=27.968 mean_dist=3.2e-05
+family=Ball leaf=Ellipsoid d=3 N=100000 sc=selfpairs threads=1 iters=20 fc=0 build=5.8727 mem_mb=46.1 query=3.1027 pairs=1652514 ns_per_obj=31027.2
+family=Ball leaf=Ellipsoid d=3 N=100000 sc=closest threads=1 iters=20 fc=0 build=5.4192 mem_mb=46.1 M=20000 query=0.4076 us_per_q=20.380 mean_dist=3.2e-05

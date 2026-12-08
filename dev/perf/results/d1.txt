@@ -1,0 +1,7 @@
+AABB Simplex d=1 N=1000000 sc=pointloc build=0.7429 mem_mb=228.2 M=200000 query=0.2964 us_per_q=1.482 hits_per_q=1.00
+AABB Ellipsoid d=1 N=1000000 sc=range build=1.4731 mem_mb=196.1 M=20000 query=0.2694 us_per_q=13.468 hits_per_q=3.98
+AABB Ellipsoid d=1 N=1000000 sc=closest build=1.0131 mem_mb=196.1 M=20000 query=0.1584 us_per_q=7.922 mean_dist=7.13e-08
+AABB Ellipsoid d=1 N=1000000 sc=selfpairs build=1.1137 mem_mb=196.1 query=1.9074 pairs=1997524 ns_per_obj=1907.4
+Ball Ellipsoid d=1 N=100000 sc=build build=2.3025 mem_mb=23.7
+Ellipsoid Ellipsoid d=1 N=100000 sc=build build=2.4231 mem_mb=25.4
+AABB Point d=1 N=1000000 sc=knn build=0.6715 mem_mb=132.3 kd_build=0.1331 kd_us_per_q=1.242 M=50000 query=0.6349 us_per_q=12.698

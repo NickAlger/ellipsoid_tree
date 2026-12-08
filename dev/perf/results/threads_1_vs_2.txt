@@ -1,0 +1,14 @@
+AABB Point d=3 N=1000000 sc=build threads=1 build=2.1113 mem_mb=196.4
+AABB Ellipsoid d=3 N=1000000 sc=build threads=1 build=2.9648 mem_mb=388.1
+Ball Ellipsoid d=3 N=100000 sc=build threads=1 build=5.5482 mem_mb=46.1
+Ellipsoid Ellipsoid d=3 N=100000 sc=build threads=1 build=14.2142 mem_mb=63.9
+AABB Simplex d=3 N=998250 sc=pointloc threads=1 build=2.3450 mem_mb=471.2 M=200000 query=1.1531 us_per_q=5.766 hits_per_q=1.00
+AABB Ellipsoid d=3 N=300000 sc=selfpairs threads=1 build=0.7703 mem_mb=116.5 query=9.8574 pairs=5038761 ns_per_obj=32858.0
+AABB Ellipsoid d=3 N=300000 sc=closest threads=1 build=0.7417 mem_mb=116.5 M=40000 query=1.1815 us_per_q=29.538 mean_dist=2.14e-05
+AABB Point d=3 N=1000000 sc=build threads=2 build=2.3120 mem_mb=196.6
+AABB Ellipsoid d=3 N=1000000 sc=build threads=2 build=2.6281 mem_mb=388.3
+Ball Ellipsoid d=3 N=100000 sc=build threads=2 build=2.8664 mem_mb=46.4
+Ellipsoid Ellipsoid d=3 N=100000 sc=build threads=2 build=7.4423 mem_mb=64.1
+AABB Simplex d=3 N=998250 sc=pointloc threads=2 build=1.9453 mem_mb=471.4 M=200000 query=0.5209 us_per_q=2.604 hits_per_q=1.00
+AABB Ellipsoid d=3 N=300000 sc=selfpairs threads=2 build=0.5456 mem_mb=116.8 query=10.5241 pairs=5038761 ns_per_obj=35080.4
+AABB Ellipsoid d=3 N=300000 sc=closest threads=2 build=0.5648 mem_mb=116.8 M=40000 query=0.5761 us_per_q=14.403 mean_dist=2.14e-05

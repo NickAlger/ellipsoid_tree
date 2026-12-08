@@ -1,0 +1,6 @@
+AABB<Ellipsoid>        build 0.19s  range 36.0 us/q (hits 10.9)  self-pairs 1.00s (547118)
+Ball<Ellipsoid>        build 4.98s  range 34.8 us/q (hits 10.9)  self-pairs 0.93s (547118)
+Ellipsoid<Ellipsoid>   build 16.66s  range 79.8 us/q (hits 10.9)  self-pairs 2.40s (547118)
+AABB sheet                   N=100000: node tests/q 93.1  leaf kernels/q 16.72  hits/q 10.89  depth~16.6
+Ball sheet                   N=100000: node tests/q 82.8  leaf kernels/q 14.62  hits/q 10.89  depth~16.6
+Ellipsoid sheet              N=100000: node tests/q 82.2  leaf kernels/q 13.94  hits/q 10.89  depth~16.6

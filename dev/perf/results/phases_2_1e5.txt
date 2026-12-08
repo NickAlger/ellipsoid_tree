@@ -1,0 +1,10 @@
+AABB<Point>            d=2 N=100000 total=0.116 prepare=0.000 topology=0.101 boxes=0.006 fit=0.000 measure=0.004 copy=0.006
+AABB<Ellipsoid>        d=2 N=100000 total=0.147 prepare=0.021 topology=0.095 boxes=0.023 fit=0.000 measure=0.004 copy=0.003
+AABB<Simplex>          d=2 N=100352 total=0.133 prepare=0.044 topology=0.080 boxes=0.003 fit=0.000 measure=0.004 copy=0.001
+Ball<Point>            d=2 N=100000 total=0.235 prepare=0.000 topology=0.093 boxes=0.003 fit=0.131 measure=0.004 copy=0.003
+Ball<Ball>             d=2 N=100000 total=0.429 prepare=0.000 topology=0.093 boxes=0.007 fit=0.321 measure=0.008 copy=0.001
+Ball<Ellipsoid>        d=2 N=100000 total=4.002 prepare=0.031 topology=0.126 boxes=0.020 fit=3.816 measure=0.005 copy=0.004
+Ball<Simplex>          d=2 N=100352 total=0.305 prepare=0.043 topology=0.081 boxes=0.003 fit=0.172 measure=0.005 copy=0.001
+Ellipsoid<Point>       d=2 N=100000 total=0.955 prepare=0.000 topology=0.096 boxes=0.004 fit=0.848 measure=0.004 copy=0.003
+Ellipsoid<Ellipsoid>   d=2 N=100000 total=8.874 prepare=0.021 topology=0.099 boxes=0.022 fit=8.726 measure=0.005 copy=0.003
+Ellipsoid<Simplex>     d=2 N=100352 total=1.813 prepare=0.044 topology=0.081 boxes=0.003 fit=1.679 measure=0.005 copy=0.001

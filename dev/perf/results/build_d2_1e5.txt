@@ -1,0 +1,12 @@
+family=AABB leaf=Point d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=0.1121 mem_mb=16.0
+family=AABB leaf=Ball d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=0.1100 mem_mb=16.6
+family=AABB leaf=Ellipsoid d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=0.1500 mem_mb=27.7
+family=AABB leaf=Simplex d=2 N=100352 sc=build threads=1 iters=20 fc=0 build=0.1427 mem_mb=32.7
+family=Ball leaf=Point d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=0.2737 mem_mb=21.5
+family=Ball leaf=Ball d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=0.4214 mem_mb=22.1
+family=Ball leaf=Ellipsoid d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=3.9753 mem_mb=33.3
+family=Ball leaf=Simplex d=2 N=100352 sc=build threads=1 iters=20 fc=0 build=0.3786 mem_mb=38.4
+family=Ellipsoid leaf=Point d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=0.8120 mem_mb=29.7
+family=Ellipsoid leaf=Ball d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=4.7839 mem_mb=30.3
+family=Ellipsoid leaf=Ellipsoid d=2 N=100000 sc=build threads=1 iters=20 fc=0 build=8.5154 mem_mb=41.4
+family=Ellipsoid leaf=Simplex d=2 N=100352 sc=build threads=1 iters=20 fc=0 build=1.7888 mem_mb=46.5

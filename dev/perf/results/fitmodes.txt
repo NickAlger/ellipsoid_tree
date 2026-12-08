@@ -1,0 +1,6 @@
+Ball Ellipsoid iters=20 fc=0 build=5.6181 us_per_q=115.230
+Ellipsoid Ellipsoid iters=20 fc=0 build=14.4759 us_per_q=243.126
+Ball Ellipsoid iters=0 fc=0 build=1.5334 us_per_q=125.037
+Ellipsoid Ellipsoid iters=0 fc=0 build=3.1776 us_per_q=268.237
+Ball Ellipsoid iters=20 fc=1 build=0.2915 us_per_q=134.149
+Ellipsoid Ellipsoid iters=20 fc=1 build=6.2288 us_per_q=255.376
