@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "ellipsoid_tree: exact ellipsoid intersection tests and spatial trees"
+title: "ellipsoid_tree: exact intersection and distance queries for ellipsoids, boxes, and simplices"
 abstract: >-
   A header-only C++17 library (with Python bindings) for exact intersection
   tests and closest/farthest distances over points, boxes, balls, ellipsoids,
