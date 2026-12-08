@@ -25,6 +25,7 @@ add_executable(ellipsoid_tree_tests
     test_tree_pairs_ellipsoid_ellipsoid.cpp
     test_volume_families.cpp
     test_volume_fits.cpp
+    test_distances.cpp
     test_kd_tree.cpp
     test_batch_picker.cpp
     test_simplex_mesh.cpp

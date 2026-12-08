@@ -29,4 +29,5 @@
 #include "ellipsoid_tree/geometric_sort.hpp" // axis-alternating geometric ordering
 #include "ellipsoid_tree/kd_tree.hpp"        // k-nearest-neighbor queries
 #include "ellipsoid_tree/simplex_mesh.hpp"   // SimplexMesh: point location, closest point, CG1 eval
+#include "ellipsoid_tree/distances.hpp"      // closest / farthest distances and points
 #include "ellipsoid_tree/batch_picker.hpp"   // greedy batches of mutually non-intersecting objects

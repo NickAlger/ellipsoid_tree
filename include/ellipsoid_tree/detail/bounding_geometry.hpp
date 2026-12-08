@@ -37,9 +37,11 @@ struct TrustRegionSolution
     Eigen::VectorXd w;      // feasible maximizer estimate, u = P w, ||w|| = 1
 };
 
-// From b2 = ||b||^2, g = P^T G^T b and the eigenvalues D of G^T G.
+// From b2 = ||b||^2, g = P^T G^T b and the eigenvalues D of G^T G. With
+// refine, the multiplier from the 1D dual search is then polished to full
+// precision by safeguarded Newton on the secular equation (for witness points).
 inline TrustRegionSolution trust_region_solve( double b2, const Eigen::Ref<const Eigen::VectorXd>& g,
-                                               const Eigen::Ref<const Eigen::VectorXd>& D )
+                                               const Eigen::Ref<const Eigen::VectorXd>& D, bool refine = false )
 {
     const int n = static_cast<int>(g.size());
     int kmax = 0;
@@ -91,7 +93,53 @@ inline TrustRegionSolution trust_region_solve( double b2, const Eigen::Ref<const
 
     // Primal recovery: w_k = g_k / (nu - D_k), completed to the unit sphere
     // along the top eigenvector (the hard case) or normalized.
-    const double nu = dmax + ((res.x == res.x && std::isfinite(phi(res.x))) ? res.x : 1.0) * gn;
+    double nu = dmax + ((res.x == res.x && std::isfinite(phi(res.x))) ? res.x : 1.0) * gn;
+    if ( refine )
+    {
+        // F(nu) = sum g^2 / (nu - D)^2 - 1 is decreasing and convex on (dmax, inf), F(dmax + ||g||) <= 0.
+        double lo = dmax, hi = dmax + gn;
+        for ( int it = 0; it < 200; ++it )
+        {
+            double F = -1.0, dF = 0.0;
+            for ( int kk = 0; kk < n; ++kk )
+            {
+                const double gap = nu - D(kk);
+                if ( gap > 0.0 )
+                {
+                    const double q = g(kk) * g(kk) / (gap * gap);
+                    F  += q;
+                    dF -= 2.0 * q / gap;
+                }
+            }
+            if ( F > 0.0 )
+            {
+                lo = nu;
+            }
+            else
+            {
+                hi = nu;
+            }
+            if ( F == 0.0 || !(hi > lo) )
+            {
+                break;
+            }
+            double tn = (dF < 0.0) ? nu - F / dF : 0.5 * (lo + hi);
+            if ( !(tn > lo && tn < hi) )
+            {
+                tn = 0.5 * (lo + hi);
+            }
+            if ( tn == nu )
+            {
+                break;
+            }
+            nu = tn;
+        }
+        const double pr = phi((nu - dmax) / gn);
+        if ( pr < bound )
+        {
+            bound = pr;
+        }
+    }
     for ( int kk = 0; kk < n; ++kk )
     {
         const double gap = nu - D(kk);
