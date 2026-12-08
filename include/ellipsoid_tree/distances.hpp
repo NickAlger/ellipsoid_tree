@@ -132,6 +132,75 @@ inline double support_value( const SegmentRef& S, const Eigen::Ref<const Eigen::
     return std::max(u.dot(S.a), u.dot(S.b));
 }
 
+// Support points written into caller storage (no allocation; used by GJK).
+inline void support_into( const PointRef& P, const Eigen::Ref<const Eigen::VectorXd>&, Eigen::Ref<Eigen::VectorXd> out )
+{
+    out = P.x;
+}
+
+inline void support_into( const AABBRef& B, const Eigen::Ref<const Eigen::VectorXd>& u, Eigen::Ref<Eigen::VectorXd> out )
+{
+    for ( Eigen::Index k = 0; k < u.size(); ++k )
+    {
+        out(k) = (u(k) >= 0.0) ? B.hi(k) : B.lo(k);
+    }
+}
+
+inline void support_into( const BallRef& B, const Eigen::Ref<const Eigen::VectorXd>& u, Eigen::Ref<Eigen::VectorXd> out )
+{
+    const double un = u.norm();
+    out = B.c;
+    if ( un > 0.0 )
+    {
+        out += (B.r / un) * u;
+    }
+}
+
+// mu + Sigma u / sqrt(u^T Sigma u), Sigma = Q diag(lambda) Q^T.
+inline void support_into( const EllipsoidRef& E, const Eigen::Ref<const Eigen::VectorXd>& u, Eigen::Ref<Eigen::VectorXd> out )
+{
+    const Eigen::Index d = u.size();
+    double quad = 0.0;
+    out = E.mu;
+    // First pass: quad = sum_k lambda_k (q_k . u)^2.
+    for ( Eigen::Index k = 0; k < d; ++k )
+    {
+        const double t = E.Q.col(k).dot(u);
+        quad += std::max(E.lambda(k), 0.0) * t * t;
+    }
+    const double nn = std::sqrt(std::max(quad, 0.0));
+    if ( !(nn > 0.0) )
+    {
+        return;
+    }
+    for ( Eigen::Index k = 0; k < d; ++k )
+    {
+        const double t = E.Q.col(k).dot(u);
+        out += (std::max(E.lambda(k), 0.0) * t / nn) * E.Q.col(k);
+    }
+}
+
+inline void support_into( const SimplexRef& S, const Eigen::Ref<const Eigen::VectorXd>& u, Eigen::Ref<Eigen::VectorXd> out )
+{
+    Eigen::Index best = 0;
+    double       bv   = -std::numeric_limits<double>::infinity();
+    for ( Eigen::Index j = 0; j < S.V.cols(); ++j )
+    {
+        const double v = S.V.col(j).dot(u);
+        if ( v > bv )
+        {
+            bv = v;
+            best = j;
+        }
+    }
+    out = S.V.col(best);
+}
+
+inline void support_into( const SegmentRef& S, const Eigen::Ref<const Eigen::VectorXd>& u, Eigen::Ref<Eigen::VectorXd> out )
+{
+    out = (u.dot(S.b) > u.dot(S.a)) ? S.b : S.a;
+}
+
 inline Eigen::VectorXd ref_center( const SegmentRef& S ) { return 0.5 * (S.a + S.b); }
 inline void ref_center_into( const SegmentRef& S, Eigen::Ref<Eigen::VectorXd> c ) { c = 0.5 * (S.a + S.b); }
 
@@ -360,45 +429,124 @@ struct GJKResult
     std::vector<double> lambda;
 };
 
-// Affine minimizer: argmin ||sum alpha_i w_i|| over sum alpha_i = 1.
-inline Eigen::VectorXd affine_minimizer( const std::vector<Eigen::VectorXd>& w )
+// Affine minimizer: argmin ||sum alpha_i w_i|| over sum alpha_i = 1, for the
+// first k columns of W, written into alpha(0..k-1). Solves the normal
+// equations of the edge form by an in-place Cholesky in caller workspace;
+// a nearly singular Gram matrix falls back to a complete orthogonal
+// decomposition (rare: GJK keeps its simplex affinely independent).
+inline void affine_minimizer( const Eigen::MatrixXd& W, int k, Eigen::Ref<Eigen::VectorXd> alpha,
+                              Eigen::MatrixXd& G, Eigen::VectorXd& rhs )
 {
-    const int k = static_cast<int>(w.size());
-    Eigen::VectorXd alpha(k);
     if ( k == 1 )
     {
         alpha(0) = 1.0;
-        return alpha;
+        return;
     }
-    const int d = static_cast<int>(w[0].size());
-    Eigen::MatrixXd D(d, k - 1);
-    for ( int i = 1; i < k; ++i )
+    const int m = k - 1;
+    double gmax = 0.0;
+    for ( int i = 0; i < m; ++i )
     {
-        D.col(i - 1) = w[i] - w[0];
+        const auto ei = W.col(i + 1) - W.col(0);
+        rhs(i) = -ei.dot(W.col(0));
+        for ( int j = 0; j <= i; ++j )
+        {
+            G(i, j) = ei.dot(W.col(j + 1) - W.col(0));
+        }
+        gmax = std::max(gmax, G(i, i));
     }
-    const Eigen::VectorXd beta = D.completeOrthogonalDecomposition().solve(-w[0]);
-    alpha(0) = 1.0 - beta.sum();
-    alpha.tail(k - 1) = beta;
-    return alpha;
+    bool ok = gmax > 0.0;
+    for ( int j = 0; j < m && ok; ++j )
+    {
+        double v = G(j, j);
+        for ( int q = 0; q < j; ++q )
+        {
+            v -= G(j, q) * G(j, q);
+        }
+        if ( !(v > 1e-10 * gmax) )
+        {
+            ok = false;
+            break;
+        }
+        v = std::sqrt(v);
+        G(j, j) = v;
+        for ( int i = j + 1; i < m; ++i )
+        {
+            double w = G(i, j);
+            for ( int q = 0; q < j; ++q )
+            {
+                w -= G(i, q) * G(j, q);
+            }
+            G(i, j) = w / v;
+        }
+    }
+    if ( ok )
+    {
+        for ( int i = 0; i < m; ++i ) // forward: L y = rhs
+        {
+            double w = rhs(i);
+            for ( int q = 0; q < i; ++q )
+            {
+                w -= G(i, q) * rhs(q);
+            }
+            rhs(i) = w / G(i, i);
+        }
+        for ( int i = m - 1; i >= 0; --i ) // backward: L^T beta = y
+        {
+            double w = rhs(i);
+            for ( int q = i + 1; q < m; ++q )
+            {
+                w -= G(q, i) * rhs(q);
+            }
+            rhs(i) = w / G(i, i);
+        }
+    }
+    else
+    {
+        Eigen::MatrixXd D(W.rows(), m);
+        for ( int i = 0; i < m; ++i )
+        {
+            D.col(i) = W.col(i + 1) - W.col(0);
+        }
+        rhs.head(m) = D.completeOrthogonalDecomposition().solve(-W.col(0));
+    }
+    double sum = 0.0;
+    for ( int i = 0; i < m; ++i )
+    {
+        alpha(i + 1) = rhs(i);
+        sum += rhs(i);
+    }
+    alpha(0) = 1.0 - sum;
 }
 
+// GJK on the Minkowski difference A - B, with Wolfe's minor cycles for the
+// simplex step. Simplex storage is allocated once per call (columns of
+// fixed-capacity matrices) and updated in place. Stops once the certified
+// lower bound exceeds stop_above (the caller then only needs to know that).
 template <class RA, class RB>
-inline GJKResult gjk_closest( const RA& A, const RB& B, double tol_abs, int max_iterations )
+inline GJKResult gjk_closest( const RA& A, const RB& B, double tol_abs, int max_iterations,
+                              double stop_above = std::numeric_limits<double>::infinity() )
 {
-    const int d = ref_dim(A);
-    std::vector<Eigen::VectorXd> pa, pb, w;
-    std::vector<double> lam;
+    const int d   = ref_dim(A);
+    const int cap = d + 2;
+    Eigen::MatrixXd PA(d, cap), PB(d, cap), W(d, cap), PA2(d, cap), PB2(d, cap), W2(d, cap);
+    Eigen::VectorXd lam(cap), lam2(cap), alpha(cap), rhs(cap);
+    Eigen::MatrixXd G(cap, cap);
+    Eigen::VectorXd dir(d), v(d), nrm(d), a(d), b(d), s(d), v2(d);
+    int m = 1;
 
-    Eigen::VectorXd dir = ref_center(B) - ref_center(A);
+    ref_center_into(B, dir);
+    ref_center_into(A, a);
+    dir -= a;
     if ( !(dir.norm() > 0.0) )
     {
         dir = Eigen::VectorXd::Unit(d, 0);
     }
-    pa.push_back(support_point(A, dir));
-    pb.push_back(support_point(B, Eigen::VectorXd(-dir)));
-    w.push_back(pa[0] - pb[0]);
-    lam.push_back(1.0);
-    Eigen::VectorXd v = w[0];
+    support_into(A, dir, PA.col(0));
+    dir = -dir;
+    support_into(B, dir, PB.col(0));
+    W.col(0) = PA.col(0) - PB.col(0);
+    lam(0) = 1.0;
+    v = W.col(0);
     double lower = 0.0;
 
     for ( int it = 0; it < max_iterations; ++it )
@@ -408,19 +556,20 @@ inline GJKResult gjk_closest( const RA& A, const RB& B, double tol_abs, int max_
         {
             break; // the objects touch (to tolerance)
         }
-        const Eigen::VectorXd n = v / vn;
-        Eigen::VectorXd a = support_point(A, Eigen::VectorXd(-n));
-        Eigen::VectorXd b = support_point(B, n);
-        const Eigen::VectorXd s = a - b;
-        lower = std::max(lower, n.dot(s));
-        if ( vn - lower <= tol_abs )
+        nrm = -v / vn;
+        support_into(A, nrm, a);
+        nrm = -nrm;
+        support_into(B, nrm, b);
+        s = a - b;
+        lower = std::max(lower, nrm.dot(s));
+        if ( vn - lower <= tol_abs || lower > stop_above )
         {
             break;
         }
         bool duplicate = false;
-        for ( const Eigen::VectorXd& wi : w )
+        for ( int i = 0; i < m; ++i )
         {
-            duplicate = duplicate || (wi == s);
+            duplicate = duplicate || (W.col(i) == s);
         }
         if ( duplicate )
         {
@@ -428,92 +577,96 @@ inline GJKResult gjk_closest( const RA& A, const RB& B, double tol_abs, int max_
         }
 
         // Add s with weight 0, then minor cycles.
-        std::vector<Eigen::VectorXd> pa2 = pa, pb2 = pb, w2 = w;
-        std::vector<double> lam2 = lam;
-        pa2.push_back(std::move(a));
-        pb2.push_back(std::move(b));
-        w2.push_back(s);
-        lam2.push_back(0.0);
+        int m2 = m + 1;
+        PA2.leftCols(m) = PA.leftCols(m);
+        PB2.leftCols(m) = PB.leftCols(m);
+        W2.leftCols(m)  = W.leftCols(m);
+        lam2.head(m)    = lam.head(m);
+        PA2.col(m) = a;
+        PB2.col(m) = b;
+        W2.col(m)  = s;
+        lam2(m)    = 0.0;
         for ( int minor = 0; minor < 2 * (d + 3); ++minor )
         {
-            const Eigen::VectorXd alpha = affine_minimizer(w2);
-            if ( (alpha.array() > 0.0).all() )
+            affine_minimizer(W2, m2, alpha, G, rhs);
+            if ( (alpha.head(m2).array() > 0.0).all() )
             {
-                for ( std::size_t i = 0; i < lam2.size(); ++i )
-                {
-                    lam2[i] = alpha(static_cast<int>(i));
-                }
+                lam2.head(m2) = alpha.head(m2);
                 break;
             }
             double theta = 1.0;
             int    drop  = -1;
-            for ( std::size_t i = 0; i < lam2.size(); ++i )
+            for ( int i = 0; i < m2; ++i )
             {
-                if ( alpha(static_cast<int>(i)) <= 0.0 )
+                if ( alpha(i) <= 0.0 )
                 {
-                    const double den = lam2[i] - alpha(static_cast<int>(i));
-                    const double th  = (den > 0.0) ? lam2[i] / den : 0.0;
+                    const double den = lam2(i) - alpha(i);
+                    const double th  = (den > 0.0) ? lam2(i) / den : 0.0;
                     if ( drop < 0 || th < theta )
                     {
                         theta = th;
-                        drop  = static_cast<int>(i);
+                        drop  = i;
                     }
                 }
             }
-            for ( std::size_t i = 0; i < lam2.size(); ++i )
+            for ( int i = 0; i < m2; ++i )
             {
-                lam2[i] += theta * (alpha(static_cast<int>(i)) - lam2[i]);
+                lam2(i) += theta * (alpha(i) - lam2(i));
             }
-            lam2[drop] = 0.0;
-            for ( int i = static_cast<int>(lam2.size()) - 1; i >= 0; --i )
+            lam2(drop) = 0.0;
+            int keep = 0;
+            double sum = 0.0;
+            for ( int i = 0; i < m2; ++i )
             {
-                if ( lam2[i] <= 0.0 )
+                if ( lam2(i) > 0.0 )
                 {
-                    pa2.erase(pa2.begin() + i);
-                    pb2.erase(pb2.begin() + i);
-                    w2.erase(w2.begin() + i);
-                    lam2.erase(lam2.begin() + i);
+                    if ( keep != i )
+                    {
+                        PA2.col(keep) = PA2.col(i);
+                        PB2.col(keep) = PB2.col(i);
+                        W2.col(keep)  = W2.col(i);
+                    }
+                    lam2(keep) = lam2(i);
+                    sum += lam2(keep);
+                    ++keep;
                 }
             }
-            double sum = 0.0;
-            for ( double l : lam2 )
-            {
-                sum += l;
-            }
-            for ( double& l : lam2 )
-            {
-                l /= sum;
-            }
+            m2 = keep;
+            lam2.head(m2) /= sum;
         }
-        Eigen::VectorXd v2 = Eigen::VectorXd::Zero(d);
-        for ( std::size_t i = 0; i < lam2.size(); ++i )
+        v2.setZero();
+        for ( int i = 0; i < m2; ++i )
         {
-            v2 += lam2[i] * w2[i];
+            v2 += lam2(i) * W2.col(i);
         }
         if ( !(v2.norm() < vn) )
         {
             break; // no progress: converged to rounding
         }
-        pa  = std::move(pa2);
-        pb  = std::move(pb2);
-        w   = std::move(w2);
-        lam = std::move(lam2);
-        v   = std::move(v2);
+        PA.leftCols(m2) = PA2.leftCols(m2);
+        PB.leftCols(m2) = PB2.leftCols(m2);
+        W.leftCols(m2)  = W2.leftCols(m2);
+        lam.head(m2)    = lam2.head(m2);
+        m = m2;
+        v = v2;
     }
 
     GJKResult out;
     out.x = Eigen::VectorXd::Zero(d);
     out.y = Eigen::VectorXd::Zero(d);
-    for ( std::size_t i = 0; i < lam.size(); ++i )
+    out.pa.reserve(m);
+    out.pb.reserve(m);
+    out.lambda.reserve(m);
+    for ( int i = 0; i < m; ++i )
     {
-        out.x += lam[i] * pa[i];
-        out.y += lam[i] * pb[i];
+        out.x += lam(i) * PA.col(i);
+        out.y += lam(i) * PB.col(i);
+        out.pa.emplace_back(PA.col(i));
+        out.pb.emplace_back(PB.col(i));
+        out.lambda.push_back(lam(i));
     }
-    out.upper  = (out.x - out.y).norm();
-    out.lower  = std::min(lower, out.upper);
-    out.pa     = std::move(pa);
-    out.pb     = std::move(pb);
-    out.lambda = std::move(lam);
+    out.upper = (out.x - out.y).norm();
+    out.lower = std::min(lower, out.upper);
     return out;
 }
 
@@ -729,14 +882,20 @@ template <class R> struct is_halfspace_ref : std::false_type {};
 template <> struct is_halfspace_ref<HalfspaceRef> : std::true_type {};
 
 template <class RA, class RB>
-inline DistanceResult closest_unpolished( const RA& A, const RB& B, const DistanceOptions& opts, bool& exact );
+inline DistanceResult closest_unpolished( const RA& A, const RB& B, const DistanceOptions& opts, bool& exact,
+                                          double stop_above = std::numeric_limits<double>::infinity() );
 
 // A ball is its center grown by r: closest points from the center, then step in by r.
 template <class RB>
-inline DistanceResult closest_from_ball( const BallRef& Bl, const RB& B, const DistanceOptions& opts, bool& exact )
+inline DistanceResult closest_from_ball( const BallRef& Bl, const RB& B, const DistanceOptions& opts, bool& exact,
+                                         double stop_above = std::numeric_limits<double>::infinity() )
 {
     const PointRef c{Bl.c};
-    DistanceResult r = closest_unpolished(c, B, opts, exact);
+    DistanceResult r = closest_unpolished(c, B, opts, exact, stop_above + Bl.r);
+    if ( !std::isfinite(r.distance) )
+    {
+        return r; // stopped: farther than stop_above
+    }
     if ( r.distance <= Bl.r )
     {
         r.a_point  = r.b_point; // a point of B within the ball
@@ -750,8 +909,12 @@ inline DistanceResult closest_from_ball( const BallRef& Bl, const RB& B, const D
     return r;
 }
 
+//
+// stop_above: the caller only needs distances up to this value; an iterative
+// solve that proves the distance is larger may stop and return +infinity.
 template <class RA, class RB>
-inline DistanceResult closest_unpolished( const RA& A, const RB& B, const DistanceOptions& opts, bool& exact )
+inline DistanceResult closest_unpolished( const RA& A, const RB& B, const DistanceOptions& opts, bool& exact,
+                                          double stop_above )
 {
     exact = true;
     auto from_pair = [&]( PointPair pp )
@@ -775,11 +938,11 @@ inline DistanceResult closest_unpolished( const RA& A, const RB& B, const Distan
     }
     else if constexpr ( is_ball_ref<RA>::value )
     {
-        return closest_from_ball(A, B, opts, exact);
+        return closest_from_ball(A, B, opts, exact, stop_above);
     }
     else if constexpr ( is_ball_ref<RB>::value )
     {
-        DistanceResult r = closest_from_ball(B, A, opts, exact);
+        DistanceResult r = closest_from_ball(B, A, opts, exact, stop_above);
         std::swap(r.a_point, r.b_point);
         return r;
     }
@@ -787,7 +950,11 @@ inline DistanceResult closest_unpolished( const RA& A, const RB& B, const Distan
     {
         exact = false;
         const double scale = std::max(ref_scale(A), ref_scale(B));
-        GJKResult g = gjk_closest(A, B, opts.tolerance * scale, opts.max_iterations);
+        GJKResult g = gjk_closest(A, B, opts.tolerance * scale, opts.max_iterations, stop_above);
+        if ( g.lower > stop_above )
+        {
+            return DistanceResult{std::numeric_limits<double>::infinity(), g.lower, g.x, g.y};
+        }
         if constexpr ( is_ellipsoid_ref<RA>::value || is_ellipsoid_ref<RB>::value )
         {
             if ( opts.polish )
@@ -836,8 +1003,11 @@ inline DistanceResult closest( const RA& A, const RB& B, const DistanceOptions& 
 // The intersection kernel runs first, so objects that meet cost one kernel
 // call (closest() runs the same kernel after its solve to agree with it).
 // The witness points are not formed; searches recompute them for winners.
+// cap: the caller's threshold. An iterative solve that proves the distance
+// exceeds it stops early and returns +infinity, which never ranks.
 template <class RA, class RB>
-inline double rank_closest( const RA& A, const RB& B, const DistanceOptions& raw )
+inline double rank_closest( const RA& A, const RB& B, const DistanceOptions& raw,
+                            double cap = std::numeric_limits<double>::infinity() )
 {
     if constexpr ( has_kernel<RA, RB>::value )
     {
@@ -846,7 +1016,7 @@ inline double rank_closest( const RA& A, const RB& B, const DistanceOptions& raw
             return 0.0;
         }
         bool exact = true;
-        const double d = closest_unpolished(A, B, raw, exact).distance;
+        const double d = closest_unpolished(A, B, raw, exact, cap).distance;
         return (d > 0.0) ? d : std::numeric_limits<double>::denorm_min(); // disjoint by the exact kernel
     }
     else

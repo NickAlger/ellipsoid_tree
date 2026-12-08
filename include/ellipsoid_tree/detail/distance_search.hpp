@@ -157,16 +157,20 @@ struct Ranked
 };
 
 // Raw ranking value of one leaf (polish off); see rank_closest.
+// cap: the current threshold (closest only); leaves provably beyond it may
+// stop their solve early, since they cannot rank.
 template <bool Far, class QR, class LR>
-inline double rank_value( const QR& q, const LR& l, const DistanceOptions& raw )
+inline double rank_value( const QR& q, const LR& l, const DistanceOptions& raw,
+                          double cap = std::numeric_limits<double>::infinity() )
 {
     if constexpr ( Far )
     {
+        (void)cap;
         return farthest(q, l, raw).distance;
     }
     else
     {
-        return rank_closest(q, l, raw);
+        return rank_closest(q, l, raw, cap);
     }
 }
 
@@ -254,7 +258,8 @@ inline std::vector<Ranked> best_first( const Tree& T, const QR& qr, const Distan
         if ( H.is_leaf(b) )
         {
             const int e = H.external_index(b);
-            const double dist = T.with_leaf_ref(e, [&]( const auto& lr ) { return rank_value<Far>(qr, lr, raw); });
+            const double cap  = Far ? std::numeric_limits<double>::infinity() : threshold();
+            const double dist = T.with_leaf_ref(e, [&]( const auto& lr ) { return rank_value<Far>(qr, lr, raw, cap); });
             if ( static_cast<int>(best.size()) < k || better<Far>(dist, e, best.back().distance, best.back().index) )
             {
                 const Ranked item{dist, e};
@@ -429,9 +434,10 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
             {
                 std::swap(ia, ib);
             }
+            const double cap  = (Far || out.index_a < 0) ? std::numeric_limits<double>::infinity() : out.distance;
             const double dist = A.with_leaf_ref(ia, [&]( const auto& ra )
             {
-                return B.with_leaf_ref(ib, [&]( const auto& rb ) { return rank_value<Far>(ra, rb, raw); });
+                return B.with_leaf_ref(ib, [&]( const auto& rb ) { return rank_value<Far>(ra, rb, raw, cap); });
             });
             if ( out.index_a < 0 || better_pair<Far>(dist, ia, ib, out.distance, out.index_a, out.index_b) )
             {
