@@ -88,7 +88,7 @@ An excluded combination is a compile-time error in C++ (a `static_assert` naming
 
 **Everything else: GJK on support functions.** Simplex–simplex, simplex–box, simplex–ellipsoid, box–ellipsoid, box–simplex and ellipsoid–ellipsoid use the Gilbert–Johnson–Keerthi algorithm on the Minkowski difference A − B. It needs only the support functions of A and B, which exist for every type (`support_point`, added for the node fits).
 
-- **State:** a simplex of at most d + 1 points of A − B, each stored as its pair (aᵢ, bᵢ), and barycentric weights from the distance subalgorithm (signed volumes, which is robust to near-degenerate simplices). The current witnesses are x = Σ λᵢ aᵢ and y = Σ λᵢ bᵢ, so a pair is always available.
+- **State:** a simplex of at most d + 1 points of A − B, each stored as its pair (aᵢ, bᵢ), and barycentric weights from the distance subalgorithm. (Implemented with Wolfe's minor cycles: the affine minimizer of the simplex, by a rank-revealing least-squares solve, then a step back into the hull dropping points whose weight would go negative; robust to near-degenerate simplices. The signed-volume subalgorithm of Montanari et al. 2017 is an alternative.) The current witnesses are x = Σ λᵢ aᵢ and y = Σ λᵢ bᵢ, so a pair is always available.
 - **Upper bound:** ‖x − y‖.
 - **Certified lower bound:** for any unit vector u, d(A, B) ≥ min over x ∈ A of u·x − max over y ∈ B of u·y = −h_A(−u) − h_B(u), where h is the support function. GJK evaluates it at u = (y − x)/‖y − x‖ at every step at no extra cost.
 - **Stopping:** when upper − lower ≤ tolerance · s, where s is the problem scale (the larger of the two objects' extents and center magnitudes, as for padding), or on hitting `max_iterations`. On a pair of polytopes GJK terminates in finitely many steps at the exact faces; with a curved object it converges linearly in practice.
@@ -230,7 +230,7 @@ The convenience functions are named `closest_distance` and `farthest_distance` r
 
 ## Implementation phases
 
-1. **Pairwise closest:** closed forms, point–ellipsoid projection, GJK with signed-volume subalgorithm and certified lower bound, consistency with `intersects`, reference fixtures and tests.
+1. **Pairwise closest:** closed forms, point–ellipsoid projection, GJK with Wolfe's minor cycles and certified lower bound, consistency with `intersects`, reference fixtures and tests.
 2. **Accuracy pass:** KKT Newton polish for curved pairs, acceptance test, `polish` option.
 3. **Pairwise farthest:** vertex reductions and point–ellipsoid trust region; compile-time exclusions.
 4. **Tree queries:** node bounds, best-first search, `closest`/`farthest`, `_k`, `_batch`; brute-force agreement tests.

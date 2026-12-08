@@ -15,3 +15,7 @@ Each page shows a complete program, its actual output, and the figures it draws 
 ## Python
 
 - [Non-overlapping ellipsoid batches (Jupyter notebook)](../examples/python_batch_picking.ipynb) — the batch-picking example via the Python bindings; re-executed in CI (outputs not diffed) and rendered inline by GitHub.
+
+## References
+
+- [References](references.md) — the literature behind the library, by topic, with notes on how its methods relate to the cited work.

@@ -107,8 +107,9 @@ the default choice. Ball and ellipsoid nodes are fitted around their leaves
 (by default from all leaves under the node; `FitMode::from_children` merges
 child volumes instead for O(n) fitting), and every node also keeps its box,
 which screens first. Ellipsoid nodes are refined toward the minimum-volume
-(Löwner–John) ellipsoid of their leaves and ball nodes toward the smallest
-enclosing ball, by Frank–Wolfe steps on an exact farthest-point oracle
+([Löwner–John](docs/references.md#minimum-volume-enclosing-ellipsoids))
+ellipsoid of their leaves and ball nodes toward the
+[smallest enclosing ball](docs/references.md#smallest-enclosing-balls), by Frank–Wolfe steps on an exact farthest-point oracle
 (`shape_iterations`, default 20; 0 gives the cheaper moment-matched /
 box-centered fits); either way each node is scaled to contain its leaves
 exactly. Trees of ellipsoids or balls can be resized
@@ -220,18 +221,54 @@ ellipsoid_tree grew out of the point-spread-function probing developed in N. Alg
 T. Hartland, N. Petra, and O. Ghattas, *Point spread function approximation of
 high-rank Hessians with locally supported nonnegative integral kernels*, SIAM
 Journal on Scientific Computing 46(3), 2024, A1658–A1689 — the origin of the
-non-overlapping ellipsoid batch-picking problem. The algorithms and tools it
-builds on:
+non-overlapping ellipsoid batch-picking problem.
 
-- I. Gilitschenski and U. D. Hanebeck, *A Direct Method for Checking Overlap
-  of Two Hyperellipsoids*, Sensor Data Fusion: Trends, Solutions,
-  Applications (SDF), 2014 — the ellipsoid–ellipsoid overlap test.
-- R. P. Brent, *Algorithms for Minimization without Derivatives*,
-  Prentice-Hall, 1973 — the scalar minimizer used inside it.
-- [Eigen](https://eigen.tuxfamily.org) for linear algebra;
-  [stb_image_write](https://github.com/nothings/stb) (public domain) for PNG
-  encoding; [doctest](https://github.com/doctest/doctest) for testing;
-  [doxygen-awesome-css](https://github.com/jothepro/doxygen-awesome-css) for the
-  API-reference theme.
+Key references for what the library computes are below. The full list, with
+notes on how the methods here relate to and differ from each, is in
+[docs/references.md](docs/references.md).
+
+- **Bounding volume hierarchies.** C. Ericson, *Real-Time Collision
+  Detection*, Morgan Kaufmann, 2004. G. van den Bergen, *Efficient collision
+  detection of complex deformable models using AABB trees*, Journal of
+  Graphics Tools 2(4), 1997.
+- **Ball trees.** S. M. Omohundro, *Five balltree construction algorithms*,
+  ICSI Technical Report TR-89-063, 1989.
+- **Ellipsoid trees.** S. Liu, C. C. L. Wang, K.-C. Hui, X. Jin, and H. Zhao,
+  *Ellipsoid-tree construction for solid objects*, ACM Symposium on Solid and
+  Physical Modeling, 2007. E. Rimon and S. P. Boyd, *Obstacle collision
+  detection using best ellipsoid fit*, Journal of Intelligent and Robotic
+  Systems 18(2), 1997.
+- **Tree-against-tree (dual-tree) descent.** A. W. Appel, *An efficient
+  program for many-body simulation*, SIAM Journal on Scientific and
+  Statistical Computing 6(1), 1985. A. G. Gray and A. W. Moore, *'N-body'
+  problems in statistical learning*, NIPS 13, 2000.
+- **Ellipsoid–ellipsoid overlap.** I. Gilitschenski and U. D. Hanebeck, *A
+  direct method for checking overlap of two hyperellipsoids*, Sensor Data
+  Fusion: Trends, Solutions, Applications, 2014.
+- **Minimum-volume (Löwner–John) ellipsoids**, for ellipsoid nodes. S. Boyd
+  and L. Vandenberghe, *Convex Optimization*, Cambridge, 2004, §8.4.1. L. G.
+  Khachiyan, *Rounding of polytopes in the real number model of computation*,
+  Mathematics of Operations Research 21(2), 1996. M. J. Todd and E. A.
+  Yıldırım, *On Khachiyan's algorithm for the computation of minimum-volume
+  enclosing ellipsoids*, Discrete Applied Mathematics 155(13), 2007.
+- **Smallest enclosing balls**, for ball nodes. M. Bădoiu and K. L. Clarkson,
+  *Optimal core-sets for balls*, Computational Geometry, 2008. E. A. Yıldırım,
+  *Two algorithms for the minimum enclosing ball problem*, SIAM Journal on
+  Optimization 19(3), 2008.
+- **Distances between convex objects.** E. G. Gilbert, D. W. Johnson, and S.
+  S. Keerthi, *A fast procedure for computing the distance between complex
+  objects in three-dimensional space*, IEEE Journal on Robotics and
+  Automation 4(2), 1988.
+- **Nearest-object search.** G. R. Hjaltason and H. Samet, *Distance browsing
+  in spatial databases*, ACM Transactions on Database Systems 24(2), 1999.
+  J. H. Friedman, J. L. Bentley, and R. A. Finkel, *An algorithm for finding
+  best matches in logarithmic expected time*, ACM Transactions on
+  Mathematical Software 3(3), 1977 (k-d trees).
+
+Built with [Eigen](https://eigen.tuxfamily.org) for linear algebra;
+[stb_image_write](https://github.com/nothings/stb) (public domain) for PNG
+encoding; [doctest](https://github.com/doctest/doctest) for testing;
+[doxygen-awesome-css](https://github.com/jothepro/doxygen-awesome-css) for the
+API-reference theme.
 
 MIT license.
