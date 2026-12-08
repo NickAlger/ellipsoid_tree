@@ -129,16 +129,20 @@ Node AABBs are computed by min/max in both modes, which is exact either way. Fro
 ### Ball fits
 
 - `merge`: the smallest ball containing two balls, closed form.
-- `fit`: center = center of the node's AABB; radius = the largest farthest-point distance from that center over the node's leaves (table below).
+- `fit`, baseline (`shape_iterations = 0`): center = center of the node's AABB; radius = the largest farthest-point distance from that center over the node's leaves (table below).
+- `fit`, refined (`shape_iterations > 0`, default 20): Frank–Wolfe with away steps on the dual of the minimum enclosing ball problem (Yildirim 2008, Algorithm 2). The dual variable is a discrete measure on points of the leaves, started at the point farthest from the box center. Each step either moves weight toward the farthest point of the leaves from the current center (the exact farthest-point oracle, so ball and ellipsoid leaves count as whole sets, not samples), or away from the nearest atom, with exact line searches. It converges to the smallest enclosing ball. The best center seen is kept only if its certified radius beats the baseline, so refinement never makes a node larger.
 
 ### Ellipsoid fits
 
 1. **Center and shape by moment matching.** Treat each leaf as the uniform distribution on its set, with mean mᵢ and covariance Sᵢ, weight 1 per leaf. The node shape is the covariance of the mixture, C = mean of Sᵢ + covariance of the mᵢ; the center c is the mean of the mᵢ. Leaf covariances: point 0; ball r²/(d+2) I; ellipsoid Σ/(d+2); AABB diag(wₖ²/12); simplex with K vertices, (Σvᵢvᵢᵀ + ssᵀ)/(K(K+1)) − mmᵀ, with s the vertex sum and m the centroid.
 2. **Regularize.** C ← C + δ (tr C / d) I, with `BuildOptions::shape_regularization` δ = 1e-6 by default. This handles clusters that lie in a lower-dimensional flat (surface meshes, coplanar points), whose covariance is singular, and caps the node's condition number near 1/δ.
-3. **Eigendecompose** C = Q Λ Qᵀ. This is the node's stored shape.
-4. **Scale.** s² = the largest value of (x − c)ᵀ C⁻¹ (x − c) over all points x of the node's leaves (table below). The node ellipsoid is {x : (x − c)ᵀ C⁻¹ (x − c) ≤ s²}, stored as Λ ← s² Λ.
+3. **Refine** (`shape_iterations > 0`, default 20). Moment matching is cheap but can be loose (up to ~35% extra area in the 2D example). The tight fit is the Löwner–John ellipsoid, the minimum-volume ellipsoid containing the leaves; for ellipsoid leaves it is the SDP of Boyd & Vandenberghe, *Convex Optimization*, §8.4.1. Rather than an SDP solver, the build runs Khachiyan's algorithm with away steps (Todd & Yildirim 2007), which is Frank–Wolfe on the dual: a discrete measure on points of the leaves, started at their 2d extreme points along the moment-matched axes (Kumar & Yildirim 2005). C is the measure's covariance; each step moves weight toward the leaf point farthest in the C⁻¹ metric (the exact oracle of the table below), or away from the nearest atom, with closed-form line searches. Steps are O(n_leaves) cheap bounds plus a few exact oracle calls. The shape of smallest scaled volume seen, moment matching included, is kept. In tests against the SDP solved by Clarabel (`dev/reference_fits.py`), 30 steps land within a few percent of the optimal volume and a few thousand within 0.5%; 20 steps typically land within 1–3%.
+4. **Eigendecompose** C = Q Λ Qᵀ. This is the node's stored shape.
+5. **Scale.** s² = the largest value of (x − c)ᵀ C⁻¹ (x − c) over all points x of the node's leaves (table below). The node ellipsoid is {x : (x − c)ᵀ C⁻¹ (x − c) ≤ s²}, stored as Λ ← s² Λ. This certified scale is what guarantees containment; refinement only chooses c and C.
 
-`merge` uses the same four steps with the two child ellipsoids as the leaves, weighted by their leaf counts.
+`merge` uses the same steps with the two child ellipsoids as the leaves, weighted by their leaf counts.
+
+**Build cost of refinement** (20000 thin 3D ellipsoids, one thread, from-leaves): EllipsoidTree build 0.47 s → 2.5 s at 20 steps; BallTree 0.16 s → 0.55 s. Query time drops 5–15% on the workloads tried; the gain is largest where moment matching is loose (clusters of differently oriented or unevenly spread leaves). `shape_iterations = 0` restores the cheap build.
 
 ### Containment oracles
 
@@ -269,6 +273,7 @@ With `precompute = false`, the same data is computed per test by the same routin
 | `precompute` | true | store per-leaf precomputed data |
 | `tau` | 1.0 | scale applied to ellipsoid and ball leaves at build |
 | `shape_regularization` | 1e-6 | δ for ellipsoid node shapes |
+| `shape_iterations` | 20 | refinement steps toward the smallest enclosing ball / minimum-volume ellipsoid; 0 = cheapest build |
 | `num_threads` | 0 (all) | threads for precomputation and fitting |
 
 ## Python API

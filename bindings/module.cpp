@@ -76,7 +76,10 @@ class AABBTree(_TreeFamily):
     """Tree whose internal nodes are axis-aligned boxes, over leaves of one type.
 
     Build options (keywords): fit ('from_leaves' | 'from_children'),
-    relative_padding, precompute, tau, shape_regularization, num_threads.
+    relative_padding, precompute, tau, shape_regularization, shape_iterations,
+    num_threads. shape_iterations (default 20) refines ball and ellipsoid
+    nodes toward the smallest enclosing ball / minimum-volume ellipsoid;
+    0 gives the cheapest build.
     """
 
 

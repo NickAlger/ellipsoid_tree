@@ -184,10 +184,12 @@ inline std::vector<BuildOptions> option_variants()
 {
     std::vector<BuildOptions> out(4);
     out[1].precompute = false;
+    out[1].shape_iterations = 0; // cheapest fits: moment matching / box-centered balls
     out[2].fit = FitMode::from_children;
     out[3].num_threads = 1;
     out[3].fit = FitMode::from_children;
     out[3].precompute = false;
+    out[3].shape_iterations = 0;
     return out;
 }
 

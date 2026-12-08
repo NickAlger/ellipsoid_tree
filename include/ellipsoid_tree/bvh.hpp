@@ -66,6 +66,12 @@ struct BuildOptions
     bool   precompute = true;            ///< Store per-leaf precomputed data (ellipsoid eigendecompositions, simplex affine maps).
     double tau = 1.0;                    ///< Scale applied to Ellipsoid and Ball leaves at build (Sigma <- tau^2 Sigma, r <- tau r).
     double shape_regularization = 1e-6;  ///< delta in C <- C + delta tr(C)/d I for ellipsoid node shapes.
+    /// Refinement steps for Ball and Ellipsoid node volumes: Frank-Wolfe with away
+    /// steps toward the smallest enclosing ball / minimum-volume (Lowner-John)
+    /// ellipsoid of the node's items. 20 brings nodes within a few percent of
+    /// optimal; 0 gives the cheapest build (ball centered at the node box,
+    /// moment-matched ellipsoid). Refinement never makes a node larger.
+    int    shape_iterations = 20;
     int    num_threads = 0;              ///< Threads for precomputation and fitting (0: all hardware threads).
 };
 
@@ -529,6 +535,253 @@ inline double padded_radius( const Eigen::Ref<const Eigen::VectorXd>& c, double 
     return r + padding_delta(relative_padding, cinf, r);
 }
 
+// The items a node volume is fitted around: the leaves under the node, or
+// its two children's volumes (weighted by their leaf counts).
+template <class Leaves>
+struct LeafRangeItems
+{
+    const Leaves&           leaves;
+    const std::vector<int>& perm;
+    int                     start;
+    int                     stop;
+
+    int size() const { return stop - start; }
+    template <class Fn>
+    auto with_item( int k, Fn&& fn ) const
+    {
+        return leaves.with_leaf_ref(perm[start + k], [&]( const auto& r ) { return fn(r, 1.0); });
+    }
+};
+
+template <class Volume>
+struct ChildItems
+{
+    const BVH<Volume>& T;
+    int                node;
+
+    int size() const { return 2; }
+    template <class Fn>
+    auto with_item( int k, Fn&& fn ) const
+    {
+        const int child = 2 * node + 1 + k;
+        const std::pair<int, int> range = T.leaf_range(child);
+        return VolumeFamily<Volume>::with_node_ref(T, child, [&]( const auto& r )
+        {
+            return fn(r, static_cast<double>(range.second - range.first));
+        });
+    }
+};
+
+// Item maximizing exact(item) (a FarthestPoint), evaluating exact() only for
+// items whose cheap upper bound can beat the best value found so far (the
+// item of largest bound is evaluated first).
+template <class Items, class Cheap, class Exact>
+inline FarthestPoint argmax_items( const Items& items, Cheap&& cheap, Exact&& exact,
+                                   std::vector<double>& bounds )
+{
+    const int n = items.size();
+    bounds.resize(n);
+    int first = 0;
+    for ( int k = 0; k < n; ++k )
+    {
+        bounds[k] = items.with_item(k, [&]( const auto& r, double ) { return cheap(r); });
+        if ( bounds[k] > bounds[first] )
+        {
+            first = k;
+        }
+    }
+    FarthestPoint best = items.with_item(first, [&]( const auto& r, double ) { return exact(r); });
+    for ( int k = 0; k < n; ++k )
+    {
+        if ( k != first && bounds[k] > best.value )
+        {
+            FarthestPoint fp = items.with_item(k, [&]( const auto& r, double ) { return exact(r); });
+            if ( fp.value > best.value )
+            {
+                best = std::move(fp);
+            }
+        }
+    }
+    return best;
+}
+
+// A discrete probability measure sum_j w_j delta_{x_j}, for the Frank-Wolfe
+// fits with away steps.
+struct AtomMeasure
+{
+    std::vector<Eigen::VectorXd> x;
+    std::vector<double>          w;
+
+    void add( const Eigen::VectorXd& p, double weight )
+    {
+        for ( std::size_t j = 0; j < x.size(); ++j )
+        {
+            if ( x[j] == p )
+            {
+                w[j] += weight;
+                return;
+            }
+        }
+        x.push_back(p);
+        w.push_back(weight);
+    }
+    void scale( double f )
+    {
+        for ( double& wj : w )
+        {
+            wj *= f;
+        }
+    }
+    // w <- (1 + beta) w - beta e_j; the atom is dropped when beta reaches cap = w_j / (1 - w_j).
+    void away( int j, double beta, double cap )
+    {
+        scale(1.0 + beta);
+        if ( beta >= cap )
+        {
+            x.erase(x.begin() + j);
+            w.erase(w.begin() + j);
+            double sum = 0.0;
+            for ( double wj : w )
+            {
+                sum += wj;
+            }
+            scale(1.0 / sum);
+        }
+        else
+        {
+            w[j] -= beta;
+        }
+    }
+    void first_moment( int d, Eigen::VectorXd& m1 ) const
+    {
+        m1.setZero(d);
+        for ( std::size_t j = 0; j < x.size(); ++j )
+        {
+            m1 += w[j] * x[j];
+        }
+    }
+    void second_moment( int d, Eigen::MatrixXd& m2 ) const
+    {
+        m2.setZero(d, d);
+        for ( std::size_t j = 0; j < x.size(); ++j )
+        {
+            m2.selfadjointView<Eigen::Lower>().rankUpdate(x[j], w[j]);
+        }
+        m2 = m2.selfadjointView<Eigen::Lower>();
+    }
+};
+
+// Relative optimality tolerance at which the shape refinements stop early.
+constexpr double kShapeTolerance = 1e-3;
+
+// Ball fit around items. Baseline: centered at the node box center. With
+// shape_iterations > 0, Frank-Wolfe with away steps on the dual of the
+// minimum enclosing ball problem (Yildirim 2008, Algorithm 2) refines the
+// center. The dual variable is a discrete measure on points of the items
+// (started at the point farthest from the box center); each step either
+// moves weight toward the farthest point of the items (exact farthest-point
+// oracle, so ball and ellipsoid items count as whole sets) or away from the
+// nearest atom, with exact line searches. It converges to the smallest
+// enclosing ball. The best center found is kept (never worse than the
+// baseline) and its radius certified by the exact oracle.
+template <class Items>
+inline void fit_ball( int d, const BuildOptions& opts, const Items& items,
+                      const Eigen::Ref<const Eigen::VectorXd>& box_center,
+                      Eigen::Ref<Eigen::VectorXd> c_out, double& r_out )
+{
+    auto certified_r2 = [&]( const Eigen::VectorXd& c )
+    {
+        double r2 = 0.0;
+        for ( int k = 0; k < items.size(); ++k )
+        {
+            r2 = std::max(r2, items.with_item(k, [&]( const auto& r, double ) { return farthest_squared(r, c); }));
+        }
+        return r2;
+    };
+    Eigen::VectorXd best_c  = box_center;
+    double          best_r2 = certified_r2(best_c);
+
+    if ( opts.shape_iterations > 0 && items.size() > 1 )
+    {
+        // Discrete measure: points x_j (relative to ref) with weights w_j,
+        // started at the point farthest from the box center.
+        const Eigen::VectorXd ref = box_center;
+        std::vector<double> bounds;
+        auto farthest_from = [&]( const Eigen::VectorXd& c )
+        {
+            return argmax_items(items,
+                [&]( const auto& r ) { return farthest_squared_cheap(r, c); },
+                [&]( const auto& r ) { return farthest_point(r, c); }, bounds);
+        };
+        AtomMeasure mu;
+        mu.add(farthest_from(ref).x - ref, 1.0);
+
+        Eigen::VectorXd m1;
+        Eigen::VectorXd fw_c;
+        double fw_D = std::numeric_limits<double>::infinity();
+        for ( int it = 0; it < opts.shape_iterations; ++it )
+        {
+            double s2 = 0.0;
+            mu.first_moment(d, m1);
+            for ( std::size_t j = 0; j < mu.x.size(); ++j )
+            {
+                s2 += mu.w[j] * mu.x[j].squaredNorm();
+            }
+            const double phi = std::max(s2 - m1.squaredNorm(), 0.0); // dual value: a lower bound on r*^2
+            const Eigen::VectorXd c = ref + m1;
+            const FarthestPoint fp = farthest_from(c);
+            const double D = fp.value;
+            if ( D < fw_D )
+            {
+                fw_D = D;
+                fw_c = c;
+            }
+            if ( !(D > phi * (1.0 + kShapeTolerance)) )
+            {
+                break; // optimal to tolerance
+            }
+            // Toward step on the farthest point, or away step on the nearest atom
+            // (Yildirim 2008, Algorithm 2): exact line searches on the dual.
+            int    jmin  = -1;
+            double dmin  = std::numeric_limits<double>::infinity();
+            for ( std::size_t j = 0; j < mu.x.size(); ++j )
+            {
+                const double dj = (mu.x[j] - m1).squaredNorm();
+                if ( dj < dmin )
+                {
+                    dmin = dj;
+                    jmin = static_cast<int>(j);
+                }
+            }
+            const double gap_toward = (phi > 0.0) ? D / phi - 1.0 : std::numeric_limits<double>::infinity();
+            const double gap_away   = (phi > 0.0) ? 1.0 - dmin / phi : 0.0;
+            if ( gap_toward >= gap_away || mu.x.size() < 2 )
+            {
+                const double alpha = 0.5 * (1.0 - phi / D);
+                mu.scale(1.0 - alpha);
+                mu.add(fp.x - ref, alpha);
+            }
+            else
+            {
+                const double cap  = mu.w[jmin] / (1.0 - mu.w[jmin]);
+                const double beta = (dmin > 0.0) ? std::min((phi - dmin) / (2.0 * dmin), cap) : cap;
+                mu.away(jmin, beta, cap);
+            }
+        }
+        if ( fw_c.size() > 0 && fw_D < best_r2 )
+        {
+            const double r2 = certified_r2(fw_c);
+            if ( r2 < best_r2 )
+            {
+                best_r2 = r2;
+                best_c  = fw_c;
+            }
+        }
+    }
+    c_out = best_c;
+    r_out = padded_radius(best_c, std::sqrt(best_r2), opts.relative_padding);
+}
+
 template <class Leaves>
 inline void VolumeFamily<Ball>::fit( BVH<Ball>& T, const Leaves& leaves )
 {
@@ -540,20 +793,14 @@ inline void VolumeFamily<Ball>::fit( BVH<Ball>& T, const Leaves& leaves )
     Store& st = T.volume_store();
     const BuildOptions& opts = T.options();
 
-    // Center at the node box center; radius = farthest leaf point from it.
     auto fit_node = [&]( int b )
     {
-        const Eigen::VectorXd c = 0.5 * (T.node_lo(b) + T.node_hi(b));
-        double r2 = 0.0;
         const std::pair<int, int> range = T.leaf_range(b);
-        for ( int k = range.first; k < range.second; ++k )
-        {
-            const double f2 = leaves.with_leaf_ref(T.permutation()[k],
-                                                   [&]( const auto& r ) { return farthest_squared(r, c); });
-            r2 = std::max(r2, f2);
-        }
-        st.center.col(b) = c;
-        st.radius(b)     = padded_radius(c, std::sqrt(r2), opts.relative_padding);
+        const LeafRangeItems<Leaves> items{leaves, T.permutation(), range.first, range.second};
+        const Eigen::VectorXd box_center = 0.5 * (T.node_lo(b) + T.node_hi(b));
+        double r = 0.0;
+        fit_ball(T.dim(), opts, items, box_center, st.center.col(b), r);
+        st.radius(b) = r;
     };
 
     const int first_leaf = T.num_leaves() - 1;
@@ -568,6 +815,7 @@ inline void VolumeFamily<Ball>::fit( BVH<Ball>& T, const Leaves& leaves )
 
     if ( opts.fit == FitMode::from_children )
     {
+        // The smallest ball around two balls is closed form (and optimal).
         for ( int b = first_leaf - 1; b >= 0; --b )
         {
             double r = 0.0;
@@ -592,61 +840,202 @@ inline auto VolumeFamily<Ball>::with_node_ref( const BVH<Ball>& T, int b, Fn&& f
 
 // ---- Ellipsoid family ----
 
-// Fits an ellipsoid around weighted items. for_each_item(visit) must call
-// visit(ref, weight) once per item (any view type).
-//  1. Center and shape by moment matching: c = weighted mean of the items'
-//     means, C = weighted mean of (covariance + (m - c)(m - c)^T).
-//  2. Regularize: C <- C + reg tr(C)/d I (C = I if all items are one point).
-//  3. Eigendecompose C = Q diag(gamma) Q^T: the node's axes.
-//  4. Scale: s^2 = max over item points of (x - c)^T C^{-1} (x - c); lambda = s^2 gamma.
-//  5. Pad (outer bound of the Minkowski sum with a ball of radius delta, so
+// Center c and regularized shape C = Q diag(gamma) Q^T of a measure with
+// first moment ref + m1 and second moment m2 (both relative to ref).
+inline void measure_shape( int d, const BuildOptions& opts, const Eigen::VectorXd& ref,
+                           const Eigen::VectorXd& m1, const Eigen::MatrixXd& m2,
+                           Eigen::VectorXd& c, Eigen::MatrixXd& Q, Eigen::VectorXd& gamma )
+{
+    c = ref + m1;
+    with_small_dim(d, [&]( auto N_ )
+    {
+        constexpr int N = decltype(N_)::value;
+        using Mat = Eigen::Matrix<double, N, N>;
+        Mat C = m2 - m1 * m1.transpose();
+        C = 0.5 * (C + C.transpose());
+        const double tr = C.trace();
+        if ( !(tr > 0.0) )
+        {
+            C.setIdentity(d, d);
+        }
+        else
+        {
+            C.diagonal().array() += opts.shape_regularization * tr / d;
+        }
+        Eigen::SelfAdjointEigenSolver<Mat> es(C);
+        Q     = es.eigenvectors();
+        gamma = es.eigenvalues();
+        return 0;
+    });
+    gamma = gamma.cwiseMax(1e-12 * gamma.maxCoeff()); // guards a user-set zero regularization
+}
+
+// Fits an ellipsoid around weighted items.
+//  1. Moment matching: start from the uniform measure on the items; its
+//     mean and covariance (regularized by shape_regularization * tr(C)/d)
+//     give the center and shape.
+//  2. With shape_iterations > 0, Khachiyan's algorithm with away steps (Todd
+//     & Yildirim 2007; Frank-Wolfe on the dual of the minimum-volume
+//     enclosing ellipsoid problem) refines the shape. The dual variable is a
+//     discrete measure on points of the items, started at their 2d extreme
+//     points along the moment-matched axes (Kumar & Yildirim 2005). Each step
+//     moves weight toward the point of the items farthest in the current
+//     metric — the exact farthest-point oracle, so ellipsoid and ball items
+//     count as whole sets, not samples — or away from the nearest atom. It
+//     converges to the Lowner-John ellipsoid of the items (the optimum of the
+//     SDP in Boyd & Vandenberghe, Convex Optimization, 8.4.1). The shape of
+//     smallest scaled volume is kept, moment matching included, so refining
+//     never makes a node larger.
+//  3. Scale: s^2 = certified max over the items of (x - c)^T C^{-1} (x - c);
+//     lambda = s^2 gamma, so the items are contained exactly.
+//  4. Pad (outer bound of the Minkowski sum with a ball of radius delta, so
 //     it stays an ellipsoid with the same axes) and floor lambda above zero.
-template <class ForEachItem>
-inline void fit_ellipsoid( int d, const BuildOptions& opts, ForEachItem&& for_each_item,
+template <class Items>
+inline void fit_ellipsoid( int d, const BuildOptions& opts, const Items& items,
                            Eigen::Ref<Eigen::VectorXd> c_out, Eigen::Ref<Eigen::VectorXd> Q_out,
                            Eigen::Ref<Eigen::VectorXd> lambda_out )
 {
-    // Moments, accumulated relative to the first item's mean to avoid cancellation.
-    Eigen::VectorXd ref;
-    Eigen::VectorXd m_acc = Eigen::VectorXd::Zero(d);
-    Eigen::MatrixXd S_acc = Eigen::MatrixXd::Zero(d, d);
-    double w_acc = 0.0;
-    Eigen::VectorXd m;
+    // Moments of the uniform measure, relative to the first item's mean to avoid cancellation.
+    Eigen::VectorXd ref, m;
+    Eigen::VectorXd m1 = Eigen::VectorXd::Zero(d);
+    Eigen::MatrixXd m2 = Eigen::MatrixXd::Zero(d, d);
     Eigen::MatrixXd S;
-    for_each_item([&]( const auto& item, double weight )
+    double wsum = 0.0;
+    for ( int k = 0; k < items.size(); ++k )
     {
-        moments(item, m, S);
-        if ( ref.size() == 0 )
+        items.with_item(k, [&]( const auto& r, double w )
         {
-            ref = m;
+            moments(r, m, S);
+            if ( ref.size() == 0 )
+            {
+                ref = m;
+            }
+            const Eigen::VectorXd dm = m - ref;
+            m1   += w * dm;
+            m2   += w * (S + dm * dm.transpose());
+            wsum += w;
+            return 0;
+        });
+    }
+    m1 /= wsum;
+    m2 /= wsum;
+
+    Eigen::VectorXd c, gamma;
+    Eigen::MatrixXd Q;
+    measure_shape(d, opts, ref, m1, m2, c, Q, gamma);
+
+    // A single item's moment-matched ellipsoid is already its Lowner-John
+    // ellipsoid (point, box, ball, ellipsoid, simplex): refine only groups.
+    if ( opts.shape_iterations > 0 && items.size() > 1 )
+    {
+        std::vector<double> bounds;
+        auto farthest_in = [&]( const Whitening& W )
+        {
+            return argmax_items(items,
+                [&]( const auto& r ) { return farthest_metric_cheap(r, W); },
+                [&]( const auto& r ) { return farthest_point_metric(r, W); }, bounds);
+        };
+        // log volume of the ellipsoid (c, Q, gamma) scaled to contain the items
+        auto log_volume = [&]( double val, const Eigen::VectorXd& g )
+        {
+            return d * std::log(std::max(val, 1e-300)) + g.array().log().sum();
+        };
+
+        // Candidate 0: the moment-matched shape.
+        Eigen::VectorXd best_c = c, best_gamma = gamma;
+        Eigen::MatrixXd best_Q = Q;
+        double best_logvol = log_volume(farthest_in(Whitening{c, Q, gamma.cwiseSqrt().cwiseInverse()}).value, gamma);
+
+        // Discrete measure started at the 2d extreme points of the items along
+        // the moment-matched principal axes (Kumar & Yildirim 2005).
+        AtomMeasure mu;
+        for ( int kk = 0; kk < d; ++kk )
+        {
+            for ( double sign : {1.0, -1.0} )
+            {
+                const Eigen::VectorXd u = sign * Q.col(kk);
+                Eigen::VectorXd xbest;
+                double vbest = -std::numeric_limits<double>::infinity();
+                for ( int k = 0; k < items.size(); ++k )
+                {
+                    items.with_item(k, [&]( const auto& r, double )
+                    {
+                        Eigen::VectorXd x = support_point(r, u);
+                        const double v = u.dot(x);
+                        if ( v > vbest )
+                        {
+                            vbest = v;
+                            xbest = std::move(x);
+                        }
+                        return 0;
+                    });
+                }
+                mu.add(xbest - ref, 1.0);
+            }
         }
-        const Eigen::VectorXd dm = m - ref;
-        m_acc += weight * dm;
-        S_acc += weight * (S + dm * dm.transpose());
-        w_acc += weight;
-    });
-    const Eigen::VectorXd shift = m_acc / w_acc;
-    const Eigen::VectorXd c = ref + shift;
-    Eigen::MatrixXd C = S_acc / w_acc - shift * shift.transpose();
-    C = 0.5 * (C + C.transpose());
+        mu.scale(1.0 / (2.0 * d));
 
-    const double tr = C.trace();
-    if ( !(tr > 0.0) )
-    {
-        C = Eigen::MatrixXd::Identity(d, d);
+        // Khachiyan's algorithm with away steps (Todd & Yildirim 2007) in the
+        // lifted coordinates q = (x, 1), where M(x) = q^T Lambda^{-1} q
+        // = 1 + (x - c)^T C^{-1} (x - c); optimal when max M = d + 1.
+        const double n = d + 1.0;
+        for ( int it = 0; it < opts.shape_iterations; ++it )
+        {
+            mu.first_moment(d, m1);
+            mu.second_moment(d, m2);
+            measure_shape(d, opts, ref, m1, m2, c, Q, gamma);
+            const Whitening W{c, Q, gamma.cwiseSqrt().cwiseInverse()};
+            const FarthestPoint fp = farthest_in(W);
+            const double logvol = log_volume(fp.value, gamma);
+            if ( logvol < best_logvol )
+            {
+                best_logvol = logvol;
+                best_c      = c;
+                best_Q      = Q;
+                best_gamma  = gamma;
+            }
+            const double Mplus = 1.0 + fp.value;
+            const double gap_toward = Mplus / n - 1.0;
+            if ( !(gap_toward > kShapeTolerance) )
+            {
+                break; // optimal to tolerance
+            }
+            int    jmin  = 0;
+            double Mmin  = std::numeric_limits<double>::infinity();
+            for ( std::size_t j = 0; j < mu.x.size(); ++j )
+            {
+                const double Mj = 1.0 + W.metric(mu.x[j] + ref);
+                if ( Mj < Mmin )
+                {
+                    Mmin = Mj;
+                    jmin = static_cast<int>(j);
+                }
+            }
+            const double gap_away = 1.0 - Mmin / n;
+            if ( gap_toward >= gap_away || mu.x.size() < 2 )
+            {
+                const double alpha = (Mplus - n) / (n * (Mplus - 1.0));
+                mu.scale(1.0 - alpha);
+                mu.add(fp.x - ref, alpha);
+            }
+            else
+            {
+                const double cap  = mu.w[jmin] / (1.0 - mu.w[jmin]);
+                const double beta = (Mmin > 1.0) ? std::min((n - Mmin) / (n * (Mmin - 1.0)), cap) : cap;
+                mu.away(jmin, beta, cap);
+            }
+        }
+        c     = best_c;
+        Q     = best_Q;
+        gamma = best_gamma;
     }
-    else
-    {
-        C.diagonal().array() += opts.shape_regularization * tr / d;
-    }
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(C);
-    Eigen::VectorXd gamma = es.eigenvalues();
-    const double gmax = gamma.maxCoeff();
-    gamma = gamma.cwiseMax(1e-12 * gmax); // guards a user-set zero regularization
-    const Whitening W{c, es.eigenvectors(), gamma.cwiseSqrt().cwiseInverse()};
 
+    const Whitening W{c, Q, gamma.cwiseSqrt().cwiseInverse()};
     double s2 = 0.0;
-    for_each_item([&]( const auto& item, double ) { s2 = std::max(s2, farthest_metric(item, W)); });
+    for ( int k = 0; k < items.size(); ++k )
+    {
+        s2 = std::max(s2, items.with_item(k, [&]( const auto& r, double ) { return farthest_metric(r, W); }));
+    }
 
     Eigen::VectorXd lambda = s2 * gamma;
     const double cinf  = (d > 0) ? c.cwiseAbs().maxCoeff() : 0.0;
@@ -670,7 +1059,7 @@ inline void fit_ellipsoid( int d, const BuildOptions& opts, ForEachItem&& for_ea
     lambda = lambda.cwiseMax(floor);
 
     c_out      = c;
-    Q_out      = Eigen::Map<const Eigen::VectorXd>(es.eigenvectors().data(), d * d);
+    Q_out      = Eigen::Map<const Eigen::VectorXd>(Q.data(), d * d);
     lambda_out = lambda;
 }
 
@@ -689,15 +1078,8 @@ inline void VolumeFamily<Ellipsoid>::fit( BVH<Ellipsoid>& T, const Leaves& leave
     auto fit_node = [&]( int b )
     {
         const std::pair<int, int> range = T.leaf_range(b);
-        fit_ellipsoid(d, opts,
-            [&]( auto&& visit )
-            {
-                for ( int k = range.first; k < range.second; ++k )
-                {
-                    leaves.with_leaf_ref(T.permutation()[k], [&]( const auto& r ) { visit(r, 1.0); return 0; });
-                }
-            },
-            st.center.col(b), st.Q.col(b), st.lambda.col(b));
+        const LeafRangeItems<Leaves> items{leaves, T.permutation(), range.first, range.second};
+        fit_ellipsoid(d, opts, items, st.center.col(b), st.Q.col(b), st.lambda.col(b));
     };
 
     const int first_leaf = T.num_leaves() - 1;
@@ -714,16 +1096,7 @@ inline void VolumeFamily<Ellipsoid>::fit( BVH<Ellipsoid>& T, const Leaves& leave
     {
         for ( int b = first_leaf - 1; b >= 0; --b )
         {
-            fit_ellipsoid(d, opts,
-                [&]( auto&& visit )
-                {
-                    for ( int child : {2 * b + 1, 2 * b + 2} )
-                    {
-                        const std::pair<int, int> range = T.leaf_range(child);
-                        with_node_ref(T, child, [&]( const auto& r ) { visit(r, range.second - range.first); return 0; });
-                    }
-                },
-                st.center.col(b), st.Q.col(b), st.lambda.col(b));
+            fit_ellipsoid(d, opts, ChildItems<Ellipsoid>{T, b}, st.center.col(b), st.Q.col(b), st.lambda.col(b));
         }
     }
 }

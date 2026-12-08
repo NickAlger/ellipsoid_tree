@@ -85,8 +85,12 @@ brute-force loop over `intersects` returns — exact tangencies included.
 the default choice. Ball and ellipsoid nodes are fitted around their leaves
 (by default from all leaves under the node; `FitMode::from_children` merges
 child volumes instead for O(n) fitting), and every node also keeps its box,
-which screens first. Ellipsoid nodes are moment-matched to their leaves and
-scaled to contain them exactly. Trees of ellipsoids or balls can be resized
+which screens first. Ellipsoid nodes are refined toward the minimum-volume
+(Löwner–John) ellipsoid of their leaves and ball nodes toward the smallest
+enclosing ball, by Frank–Wolfe steps on an exact farthest-point oracle
+(`shape_iterations`, default 20; 0 gives the cheaper moment-matched /
+box-centered fits); either way each node is scaled to contain its leaves
+exactly. Trees of ellipsoids or balls can be resized
 cheaply: `tree.rescale(factor)` keeps the topology and eigendecompositions
 and refits only the node volumes.
 
@@ -119,6 +123,7 @@ auto batches = pick_batches(tree);
 
 BuildOptions opts;
 opts.tau = 2.0;                               // enlarge every ellipsoid at build time
+opts.shape_iterations = 0;                    // cheaper build, looser node ellipsoids
 EllipsoidTree big(family_of_ellipsoids, opts);
 big.rescale(0.5);                             // ... and shrink them again, cheaply
 ```

@@ -113,9 +113,16 @@ TEST_CASE_TEMPLATE("every leaf lies inside every ancestor's volume", Family, ELL
             const std::vector<Leaf> objs = random_objects<Leaf>(d, 90, gen);
             for ( FitMode mode : {FitMode::from_leaves, FitMode::from_children} )
             {
-                BuildOptions opts;
-                opts.fit = mode;
-                check_containment(ObjectTree<Leaf, Family>(objs, opts), gen);
+                for ( int iterations : {0, 30} )
+                {
+                    BuildOptions opts;
+                    opts.fit = mode;
+                    opts.shape_iterations = iterations;
+                    CAPTURE(d);
+                    CAPTURE(iterations);
+                    CAPTURE(static_cast<int>(mode));
+                    check_containment(ObjectTree<Leaf, Family>(objs, opts), gen);
+                }
             }
         });
     }
@@ -134,9 +141,13 @@ TEST_CASE_TEMPLATE("containment holds across unit scales and for coincident poin
         }
         for ( FitMode mode : {FitMode::from_leaves, FitMode::from_children} )
         {
-            BuildOptions opts;
-            opts.fit = mode;
-            check_containment(ObjectTree<Ellipsoid, Family>(ells, opts), gen);
+            for ( int iterations : {0, 30} )
+            {
+                BuildOptions opts;
+                opts.fit = mode;
+                opts.shape_iterations = iterations;
+                check_containment(ObjectTree<Ellipsoid, Family>(ells, opts), gen);
+            }
         }
     }
 
@@ -171,7 +182,7 @@ TEST_CASE("Ball family fits are tight")
     const BVH<Ball>& H = T.bvh();
     for ( int b = 0; b < H.num_nodes(); ++b )
     {
-        // Centered at the node box: never larger than its half diagonal (plus padding)
+        // Never larger than the box-centered ball: at most the half diagonal (plus padding)
         const double half_diag = 0.5 * (H.node_hi(b) - H.node_lo(b)).norm();
         CHECK(H.volume_store().radius(b) <= half_diag * (1.0 + 1e-6));
     }
@@ -206,5 +217,48 @@ TEST_CASE("trust_region_max: upper bound, tight against dense sampling")
         }
         CHECK(bound >= sampled * (1.0 - 1e-12));
         CHECK(bound <= sampled * (1.0 + 2e-3) + 1e-12);
+    }
+}
+
+TEST_CASE("farthest-point oracles: the argmax attains the value and beats every sample")
+{
+    std::mt19937 gen(5105);
+    for ( int d : {1, 2, 3, 5} )
+    {
+        for_each_leaf_type([&]( auto leaf_tag )
+        {
+            using Leaf = decltype(leaf_tag);
+            for ( const Leaf& obj : random_objects<Leaf>(d, 25, gen) )
+            {
+                const std::vector<Eigen::VectorXd> samples = sample_points(obj, gen);
+                const Eigen::VectorXd c = th::randn_vector(d, gen);
+                Eigen::HouseholderQR<Eigen::MatrixXd> qr(th::randn_matrix(d, d, gen));
+                const Eigen::MatrixXd Q = qr.householderQ();
+                Eigen::VectorXd inv_sqrt_gamma(d);
+                for ( int kk = 0; kk < d; ++kk )
+                {
+                    inv_sqrt_gamma(kk) = std::exp(th::randn_vector(1, gen)(0));
+                }
+                const detail::Whitening W{c, Q, inv_sqrt_gamma};
+                detail::with_ref(obj, 1.0, [&]( const auto& r )
+                {
+                    const detail::FarthestPoint fe = detail::farthest_point(r, c);
+                    CHECK(fe.value == doctest::Approx((fe.x - c).squaredNorm()).epsilon(1e-9));
+                    CHECK(fe.value <= detail::farthest_squared(r, c) * (1.0 + 1e-9) + 1e-300);
+                    CHECK(detail::farthest_squared_cheap(r, c) >= fe.value * (1.0 - 1e-12));
+
+                    const detail::FarthestPoint fm = detail::farthest_point_metric(r, W);
+                    CHECK(fm.value == doctest::Approx(W.apply(fm.x - c).squaredNorm()).epsilon(1e-9));
+                    CHECK(fm.value <= detail::farthest_metric(r, W) * (1.0 + 1e-9) + 1e-300);
+                    CHECK(detail::farthest_metric_cheap(r, W) >= fm.value * (1.0 - 1e-12));
+                    for ( const Eigen::VectorXd& x : samples )
+                    {
+                        CHECK(fe.value >= (x - c).squaredNorm() * (1.0 - 1e-9));
+                        CHECK(fm.value >= W.apply(x - c).squaredNorm() * (1.0 - 1e-7));
+                    }
+                    return 0;
+                });
+            }
+        });
     }
 }

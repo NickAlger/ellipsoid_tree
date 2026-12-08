@@ -14,13 +14,17 @@ table below and the design in `dev/DESIGN_bvh_families.md`.
 ### Added
 - Ball and ellipsoid node families: `BallTree<Leaf>` and `EllipsoidTree<Leaf>`
   alongside `AABBTree<Leaf>`, for leaves of type `Point`, `AABB`, `Ball`,
-  `Ellipsoid` or `Simplex`. Ellipsoid nodes are moment-matched to their leaves
-  and scaled to contain them exactly; ball nodes are centered on the node box.
-  Every node also keeps its padded AABB, which screens first.
+  `Ellipsoid` or `Simplex`. Ellipsoid nodes approach the minimum-volume
+  (Löwner–John) ellipsoid of their leaves and ball nodes the smallest
+  enclosing ball (Frank–Wolfe with away steps on an exact farthest-point
+  oracle), and are scaled to contain their leaves exactly. Every node also
+  keeps its padded AABB, which screens first.
 - `BuildOptions`: `fit` (`FitMode::from_leaves`, the default, or
   `from_children` for O(n) fitting), `relative_padding` (default √ε),
   `precompute` (per-leaf eigendecompositions and affine maps; default on),
-  `tau`, `shape_regularization`, `num_threads`.
+  `tau`, `shape_regularization`, `shape_iterations` (refinement steps for
+  ball and ellipsoid nodes, default 20; 0 keeps the cheaper moment-matched /
+  box-centered fits), `num_threads`.
 - `rescale(factor)` for trees of ellipsoids or balls: reuses the topology and
   the precomputed eigendecompositions and refits only the node volumes.
 - `collision_pairs(A, B)` for any two trees, whatever their node families and

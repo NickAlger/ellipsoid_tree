@@ -87,7 +87,8 @@ std::string concrete_name()
 }
 
 inline BuildOptions make_options( const std::string& fit, double relative_padding, bool precompute,
-                                  double tau, double shape_regularization, int num_threads )
+                                  double tau, double shape_regularization, int shape_iterations,
+                                  int num_threads )
 {
     BuildOptions opts;
     if ( fit == "from_leaves" )
@@ -106,6 +107,7 @@ inline BuildOptions make_options( const std::string& fit, double relative_paddin
     opts.precompute           = precompute;
     opts.tau                  = tau;
     opts.shape_regularization = shape_regularization;
+    opts.shape_iterations     = shape_iterations;
     opts.num_threads          = num_threads;
     return opts;
 }
