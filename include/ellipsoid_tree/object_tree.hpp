@@ -33,6 +33,8 @@
 #include "ellipsoid_tree/geometry.hpp"
 #include "ellipsoid_tree/intersections.hpp"
 #include "ellipsoid_tree/bvh.hpp"
+#include "ellipsoid_tree/distances.hpp"
+#include "ellipsoid_tree/detail/distance_search.hpp"
 #include "ellipsoid_tree/detail/parallel_for.hpp"
 
 namespace ellipsoid_tree {
@@ -505,6 +507,102 @@ public:
         return out;
     }
 
+    /// Closest object to the query (Point, AABB, Ball, Ellipsoid, Simplex,
+    /// Segment or Halfspace): its index, the closest distance, a pair of points
+    /// realizing it and a certified lower bound. Distance 0 means the query
+    /// intersects the object. Ties go to the smaller index. The result is the
+    /// same as ranking every object by closest_points(q, object) with the
+    /// polish off, then polishing the winner.
+    template <class Query, std::enable_if_t<detail::is_distance_pair<Query, Leaf>::value, int> = 0>
+    ObjectDistance closest( const Query& q, const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return first_or_empty<false>(nearest<false>(q, 1, opts));
+    }
+
+    /// Closest object to the point p.
+    ObjectDistance closest( const Eigen::Ref<const Eigen::VectorXd>& p, const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return closest(Point{p}, opts);
+    }
+
+    /// The k closest objects, sorted by distance (ties by index); fewer if the tree is smaller.
+    template <class Query, std::enable_if_t<detail::is_distance_pair<Query, Leaf>::value, int> = 0>
+    std::vector<ObjectDistance> closest_k( const Query& q, int k, const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return nearest<false>(q, k, opts);
+    }
+
+    /// The k closest objects to the point p.
+    std::vector<ObjectDistance> closest_k( const Eigen::Ref<const Eigen::VectorXd>& p, int k,
+                                           const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return closest_k(Point{p}, k, opts);
+    }
+
+    /// Farthest object from the query: the object containing the point
+    /// farthest from the query, the farthest distance, a pair of points
+    /// realizing it and a certified upper bound. Not available for
+    /// AABB-Ellipsoid and Ellipsoid-Ellipsoid query/leaf pairs, or halfspace queries.
+    template <class Query, std::enable_if_t<detail::is_shape<Query>::value, int> = 0>
+    ObjectDistance farthest( const Query& q, const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return first_or_empty<true>(farthest_k(q, 1, opts));
+    }
+
+    /// Farthest object from the point p.
+    ObjectDistance farthest( const Eigen::Ref<const Eigen::VectorXd>& p, const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return farthest(Point{p}, opts);
+    }
+
+    /// The k farthest objects, sorted by decreasing distance (ties by index).
+    template <class Query, std::enable_if_t<detail::is_shape<Query>::value, int> = 0>
+    std::vector<ObjectDistance> farthest_k( const Query& q, int k, const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        static_assert(detail::is_farthest_pair<Query, Leaf>::value,
+                      "farthest: unsupported query/leaf pair (AABB-Ellipsoid, Ellipsoid-Ellipsoid, or a Halfspace)");
+        return nearest<true>(q, k, opts);
+    }
+
+    /// The k farthest objects from the point p.
+    std::vector<ObjectDistance> farthest_k( const Eigen::Ref<const Eigen::VectorXd>& p, int k,
+                                            const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return farthest_k(Point{p}, k, opts);
+    }
+
+    /// closest() for many queries, in parallel (opts.num_threads).
+    template <class Query>
+    std::vector<ObjectDistance> closest_batch( const std::vector<Query>& queries,
+                                               const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return batch(queries.size(), opts, [&]( std::size_t ii ) { return closest(queries[ii], opts); });
+    }
+
+    /// farthest() for many queries, in parallel (opts.num_threads).
+    template <class Query>
+    std::vector<ObjectDistance> farthest_batch( const std::vector<Query>& queries,
+                                                const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return batch(queries.size(), opts, [&]( std::size_t ii ) { return farthest(queries[ii], opts); });
+    }
+
+    /// closest() for points given as matrix columns, in parallel.
+    std::vector<ObjectDistance> point_closest_batch( const Eigen::Ref<const Eigen::MatrixXd>& points,
+                                                     const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return batch(static_cast<std::size_t>(points.cols()), opts,
+                     [&]( std::size_t ii ) { return closest(Point{points.col(static_cast<Eigen::Index>(ii))}, opts); });
+    }
+
+    /// farthest() for points given as matrix columns, in parallel.
+    std::vector<ObjectDistance> point_farthest_batch( const Eigen::Ref<const Eigen::MatrixXd>& points,
+                                                      const DistanceOptions& opts = DistanceOptions() ) const
+    {
+        return batch(static_cast<std::size_t>(points.cols()), opts,
+                     [&]( std::size_t ii ) { return farthest(Point{points.col(static_cast<Eigen::Index>(ii))}, opts); });
+    }
+
     /// Every intersecting pair (i, j), i < j, within the family (the overlap graph).
     std::vector<std::pair<int, int>> self_collision_pairs() const
     {
@@ -572,6 +670,50 @@ private:
     {
         leaves_.prepare(opts);
         bvh_.build(leaves_, opts);
+    }
+
+    // The k best objects for a closest (Far = false) or farthest query.
+    template <bool Far, class Query>
+    std::vector<ObjectDistance> nearest( const Query& q, int k, const DistanceOptions& opts ) const
+    {
+        const detail::PreparedQuery<Query> pq(q, bvh_.options().relative_padding);
+        return pq.with_ref([&]( const auto& qr )
+        {
+            detail::DistanceFrame f;
+            f.lo = pq.lo;
+            f.hi = pq.hi;
+            if constexpr ( Far )
+            {
+                f.center = detail::ref_center(qr);
+                f.radius = detail::radius_about(qr, f.center);
+            }
+            return detail::nearest_objects<Far>(*this, qr, f, k, opts);
+        });
+    }
+
+    template <bool Far>
+    static ObjectDistance first_or_empty( std::vector<ObjectDistance>&& v )
+    {
+        if ( v.empty() )
+        {
+            const double inf = Far ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
+            return ObjectDistance{-1, inf, inf, Eigen::VectorXd(), Eigen::VectorXd()};
+        }
+        return std::move(v.front());
+    }
+
+    template <class Fn>
+    static std::vector<ObjectDistance> batch( std::size_t n, const DistanceOptions& opts, Fn&& fn )
+    {
+        std::vector<ObjectDistance> out(n);
+        detail::parallel_for(0, static_cast<std::ptrdiff_t>(n), [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+        {
+            for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
+            {
+                out[ii] = fn(static_cast<std::size_t>(ii));
+            }
+        }, opts.num_threads);
+        return out;
     }
 
     // Visits each object intersecting q; on_hit(e) returns false to stop.
@@ -682,6 +824,37 @@ std::vector<std::pair<int, int>> collision_pairs( const ObjectTree<LA, VA>& A, c
             return true;
         });
     return out;
+}
+
+
+/// Closest pair between two trees: the objects i of A and j of B whose
+/// closest distance is smallest, the distance, a pair of points realizing it
+/// and a certified lower bound. Ties go to the smaller (i, j). The trees may
+/// differ in node family and leaf type.
+template <class LA, class VA, class LB, class VB>
+PairDistance closest_pair( const ObjectTree<LA, VA>& A, const ObjectTree<LB, VB>& B,
+                           const DistanceOptions& opts = DistanceOptions() )
+{
+    return detail::best_pair<false, false>(A, B, opts);
+}
+
+/// Farthest pair between two trees (see closest_pair); not available for
+/// AABB-Ellipsoid and Ellipsoid-Ellipsoid leaf pairs.
+template <class LA, class VA, class LB, class VB>
+PairDistance farthest_pair( const ObjectTree<LA, VA>& A, const ObjectTree<LB, VB>& B,
+                            const DistanceOptions& opts = DistanceOptions() )
+{
+    static_assert(detail::is_farthest_pair<LA, LB>::value,
+                  "farthest_pair: unsupported leaf pair (AABB-Ellipsoid or Ellipsoid-Ellipsoid)");
+    return detail::best_pair<true, false>(A, B, opts);
+}
+
+/// Closest pair of distinct objects within one tree: (i, j) with i < j.
+/// index_a is -1 if the tree has fewer than two objects.
+template <class L, class V>
+PairDistance self_closest_pair( const ObjectTree<L, V>& T, const DistanceOptions& opts = DistanceOptions() )
+{
+    return detail::best_pair<false, true>(T, T, opts);
 }
 
 } // end namespace ellipsoid_tree

@@ -49,6 +49,27 @@ struct DistanceResult
     Eigen::VectorXd b_point;  ///< A point of the second object.
 };
 
+/// Result of a closest or farthest query against a tree.
+struct ObjectDistance
+{
+    int             index;        ///< The object in the tree; -1 if the tree is empty.
+    double          distance;     ///< ||query_point - object_point||; +inf (closest) or -inf (farthest) if empty.
+    double          bound;        ///< Certified bound: lower (closest) or upper (farthest).
+    Eigen::VectorXd query_point;  ///< A point of the query.
+    Eigen::VectorXd object_point; ///< A point of object(index).
+};
+
+/// Result of a closest or farthest pair query between two trees (or within one).
+struct PairDistance
+{
+    int             index_a;  ///< Object of the first tree; -1 if a tree is empty (or has fewer than two objects, for self queries).
+    int             index_b;  ///< Object of the second tree.
+    double          distance; ///< ||point_a - point_b||.
+    double          bound;    ///< Certified bound: lower (closest) or upper (farthest).
+    Eigen::VectorXd point_a;  ///< A point of object index_a.
+    Eigen::VectorXd point_b;  ///< A point of object index_b.
+};
+
 namespace detail {
 
 // ---- support functions: argmax over the object of u . x ----
@@ -129,14 +150,14 @@ struct PointPair
     Eigen::VectorXd b;
 };
 
-inline PointPair closest_pair( const PointRef& P, const PointRef& Q ) { return {P.x, Q.x}; }
+inline PointPair exact_closest( const PointRef& P, const PointRef& Q ) { return {P.x, Q.x}; }
 
-inline PointPair closest_pair( const PointRef& P, const AABBRef& B )
+inline PointPair exact_closest( const PointRef& P, const AABBRef& B )
 {
     return {P.x, P.x.cwiseMax(B.lo).cwiseMin(B.hi)};
 }
 
-inline PointPair closest_pair( const PointRef& P, const BallRef& B )
+inline PointPair exact_closest( const PointRef& P, const BallRef& B )
 {
     const Eigen::VectorXd diff = P.x - B.c;
     const double dn = diff.norm();
@@ -152,7 +173,7 @@ inline PointPair closest_pair( const PointRef& P, const BallRef& B )
 // decreasing convex secular function F(t) = sum lambda_k z_k^2 / (lambda_k + t)^2 - 1.
 // Newton from t = 0 approaches the root monotonically from the left;
 // bisection on [0, sqrt(lambda_max) ||z||] safeguards it.
-inline PointPair closest_pair( const PointRef& P, const EllipsoidRef& E )
+inline PointPair exact_closest( const PointRef& P, const EllipsoidRef& E )
 {
     if ( kernel(P, E) )
     {
@@ -215,7 +236,7 @@ inline PointPair closest_pair( const PointRef& P, const EllipsoidRef& E )
     return {P.x, E.mu + E.Q * w};
 }
 
-inline PointPair closest_pair( const PointRef& P, const SimplexRef& S )
+inline PointPair exact_closest( const PointRef& P, const SimplexRef& S )
 {
     if ( kernel(P, S) )
     {
@@ -224,7 +245,7 @@ inline PointPair closest_pair( const PointRef& P, const SimplexRef& S )
     return {P.x, closest_point_in_simplex(P.x, S.V).point};
 }
 
-inline PointPair closest_pair( const PointRef& P, const SegmentRef& S )
+inline PointPair exact_closest( const PointRef& P, const SegmentRef& S )
 {
     const Eigen::VectorXd u = S.b - S.a;
     const double uu = u.squaredNorm();
@@ -232,7 +253,7 @@ inline PointPair closest_pair( const PointRef& P, const SegmentRef& S )
     return {P.x, S.a + t * u};
 }
 
-inline PointPair closest_pair( const AABBRef& A, const AABBRef& B )
+inline PointPair exact_closest( const AABBRef& A, const AABBRef& B )
 {
     const int d = static_cast<int>(A.lo.size());
     Eigen::VectorXd x(d), y(d);
@@ -260,7 +281,7 @@ inline PointPair closest_pair( const AABBRef& A, const AABBRef& B )
 // Halfspace {n . x <= offset} against anything: the point of the object
 // lowest along n, and its projection onto the boundary.
 template <class R>
-inline PointPair closest_pair( const HalfspaceRef& H, const R& r )
+inline PointPair exact_closest( const HalfspaceRef& H, const R& r )
 {
     const double nn = H.normal.norm();
     const Eigen::VectorXd n = H.normal / nn;
@@ -630,7 +651,7 @@ inline bool polish_closest( const RA& A, const RB& B, GJKResult& g, double scale
         {
             return true;
         }
-        const PointPair pp = closest_pair(PointRef{x}, R);
+        const PointPair pp = exact_closest(PointRef{x}, R);
         return (pp.a - pp.b).norm() <= 1e-12 * scale;
     };
     if ( !inside(A, xa, sa.sphere) || !inside(B, xb, sb.sphere) )
@@ -649,9 +670,9 @@ template <> struct is_ellipsoid_ref<EllipsoidRef> : std::true_type {};
 
 // Which pairs have an exact closed form (in this order)?
 template <class RA, class RB, class = void>
-struct has_closest_pair : std::false_type {};
+struct has_exact_closest : std::false_type {};
 template <class RA, class RB>
-struct has_closest_pair<RA, RB, std::void_t<decltype(closest_pair(std::declval<const RA&>(), std::declval<const RB&>()))>>
+struct has_exact_closest<RA, RB, std::void_t<decltype(exact_closest(std::declval<const RA&>(), std::declval<const RB&>()))>>
     : std::true_type {};
 
 template <class R> struct is_ball_ref : std::false_type {};
@@ -694,13 +715,13 @@ inline DistanceResult closest_unpolished( const RA& A, const RB& B, const Distan
         r.b_point  = std::move(pp.b);
         return r;
     };
-    if constexpr ( has_closest_pair<RA, RB>::value )
+    if constexpr ( has_exact_closest<RA, RB>::value )
     {
-        return from_pair(closest_pair(A, B));
+        return from_pair(exact_closest(A, B));
     }
-    else if constexpr ( has_closest_pair<RB, RA>::value )
+    else if constexpr ( has_exact_closest<RB, RA>::value )
     {
-        PointPair pp = closest_pair(B, A);
+        PointPair pp = exact_closest(B, A);
         std::swap(pp.a, pp.b);
         return from_pair(std::move(pp));
     }
@@ -828,7 +849,7 @@ struct FarthestPair
 };
 
 template <class RA, class RB>
-inline FarthestPair farthest_pair( const RA& A, const RB& B, bool refine )
+inline FarthestPair farthest_witness( const RA& A, const RB& B, bool refine )
 {
     if constexpr ( is_point_ref<RA>::value )
     {
@@ -838,7 +859,7 @@ inline FarthestPair farthest_pair( const RA& A, const RB& B, bool refine )
     else if constexpr ( is_point_ref<RB>::value || (is_ball_ref<RB>::value && !is_ball_ref<RA>::value)
                         || (is_polytope_ref<RB>::value && !is_ball_ref<RA>::value && !is_polytope_ref<RA>::value) )
     {
-        FarthestPair p = farthest_pair(B, A, refine);
+        FarthestPair p = farthest_witness(B, A, refine);
         std::swap(p.a, p.b);
         return p;
     }
@@ -898,7 +919,7 @@ inline FarthestPair farthest_pair( const RA& A, const RB& B, bool refine )
 template <class RA, class RB>
 inline DistanceResult farthest( const RA& A, const RB& B, const DistanceOptions& opts = DistanceOptions() )
 {
-    FarthestPair p = farthest_pair(A, B, opts.polish);
+    FarthestPair p = farthest_witness(A, B, opts.polish);
     const double dist = (p.a - p.b).norm();
     return DistanceResult{dist, std::max(std::sqrt(p.bound), dist), std::move(p.a), std::move(p.b)};
 }
