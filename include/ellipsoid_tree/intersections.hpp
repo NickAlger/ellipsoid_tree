@@ -1033,22 +1033,131 @@ inline bool ellipsoids_certified_disjoint( const EllipsoidRef& A, const Ellipsoi
 // is nonnegative. Any s with K(s) < 0 certifies separation, so the
 // minimization exits early on that evidence. Two cheap certificates run
 // first: disjoint bounding boxes, and one evaluation of K at s0
-// (ellipsoids_certified_disjoint).
+// (ellipsoids_certified_disjoint). The eigenpairs are closed form for d = 2, 3,
+// and K is minimized by a safeguarded Newton iteration (see overlap_from_eig).
+namespace detail_ee {
+
+// Generalized eigenpairs for the overlap function: with S = Sigma_B^{-1/2},
+// l = eig(S Sigma_A S) and v = P^T S (mu_A - mu_B). Closed form for d = 2, 3
+// (fixed-size computeDirect), dynamic otherwise.
+template <int D>
+inline void gen_eig_fixed( const EllipsoidRef& A, const EllipsoidRef& B, double* l, double* v )
+{
+    using Mat = Eigen::Matrix<double, D, D>;
+    using Vec = Eigen::Matrix<double, D, 1>;
+    const Mat QB = B.Q;
+    const Mat QA = A.Q;
+    const Vec lb = B.lambda.cwiseMax(0.0), la = A.lambda.cwiseMax(0.0);
+    const Mat S  = QB * lb.cwiseSqrt().cwiseInverse().asDiagonal() * QB.transpose();
+    Mat M = S * (QA * la.asDiagonal() * QA.transpose()) * S;
+    M = 0.5 * (M + M.transpose());
+    Eigen::SelfAdjointEigenSolver<Mat> es;
+    es.computeDirect(M);
+    const Vec dm = A.mu - B.mu;
+    const Vec vv = es.eigenvectors().transpose() * (S * dm);
+    for ( int i = 0; i < D; ++i )
+    {
+        l[i] = es.eigenvalues()(i);
+        v[i] = vv(i);
+    }
+}
+
+inline void gen_eig_dynamic( const EllipsoidRef& A, const EllipsoidRef& B, Eigen::VectorXd& l, Eigen::VectorXd& v )
+{
+    Eigen::MatrixXd S = B.Q * B.lambda.cwiseMax(0.0).cwiseSqrt().cwiseInverse().asDiagonal() * B.Q.transpose();
+    Eigen::MatrixXd M = S * ellipsoid_sigma(A) * S;
+    M = 0.5 * (M + M.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(M);
+    if ( es.info() != Eigen::Success )
+    {
+        throw std::runtime_error("ellipsoid_tree::intersects(Ellipsoid, Ellipsoid): eigensolve failed");
+    }
+    l = es.eigenvalues();
+    v = es.eigenvectors().transpose() * (S * (A.mu - B.mu));
+}
+
+// min over s in [0, 1] of K(s) = 1 - s(1-s) sum_i v_i^2 / (1 + s (l_i - 1)) >= 0 ?
+// K is convex with K(0) = K(1) = 1, so a safeguarded Newton iteration on K'
+// keeps a bracket [a, b] around the minimizer. It stops as soon as K(s) < 0
+// (separated) or the tangent lower bound K(s) + min_{t in [a,b]} K'(s)(t - s)
+// is nonnegative (overlap).
+inline bool overlap_from_eig( const double* l, const double* v, int d )
+{
+    auto eval = [&]( double s, double& K, double& K1, double& K2 )
+    {
+        double f = 0.0, f1 = 0.0, f2 = 0.0;
+        for ( int i = 0; i < d; ++i )
+        {
+            const double c   = l[i] - 1.0;
+            const double den = 1.0 + s * c;
+            const double t   = v[i] * v[i] / den;
+            f  += t;
+            f1 -= t * c / den;
+            f2 += 2.0 * t * c * c / (den * den);
+        }
+        const double g = s * (1.0 - s), g1 = 1.0 - 2.0 * s;
+        K  = 1.0 - g * f;
+        K1 = -(g1 * f + g * f1);
+        K2 = -(-2.0 * f + 2.0 * g1 * f1 + g * f2);
+    };
+    double a = 0.0, b = 1.0, s = 0.5, K = 1.0, K1 = 0.0, K2 = 0.0;
+    for ( int it = 0; it < 100; ++it )
+    {
+        eval(s, K, K1, K2);
+        if ( K < 0.0 )
+        {
+            return false;
+        }
+        if ( K + std::min(K1 * (a - s), K1 * (b - s)) >= 0.0 )
+        {
+            return true;
+        }
+        if ( K1 > 0.0 )
+        {
+            b = s;
+        }
+        else
+        {
+            a = s;
+        }
+        const double newton = (K2 > 0.0) ? s - K1 / K2 : -1.0;
+        s = (newton > a && newton < b) ? newton : 0.5 * (a + b);
+        if ( !(b - a > 1e-15) )
+        {
+            break;
+        }
+    }
+    return K >= 0.0;
+}
+
+} // end namespace detail_ee
+
 inline bool kernel( const EllipsoidRef& A, const EllipsoidRef& B )
 {
-    Eigen::VectorXd wa = ellipsoid_half_widths(A);
-    Eigen::VectorXd wb = ellipsoid_half_widths(B);
-    Eigen::VectorXd alo = A.mu - wa, ahi = A.mu + wa;
-    Eigen::VectorXd blo = B.mu - wb, bhi = B.mu + wb;
-    if ( !boxes_overlap(alo, ahi, blo, bhi) )
+    const int d = static_cast<int>(A.mu.size());
+    // Disjoint bounding boxes (half-widths sqrt(sum_k Q_ik^2 lambda_k)), no allocation.
+    for ( int i = 0; i < d; ++i )
     {
-        return false;
+        double wa = 0.0, wb = 0.0;
+        for ( int k = 0; k < d; ++k )
+        {
+            wa += A.Q(i, k) * A.Q(i, k) * std::max(A.lambda(k), 0.0);
+            wb += B.Q(i, k) * B.Q(i, k) * std::max(B.lambda(k), 0.0);
+        }
+        if ( std::abs(A.mu(i) - B.mu(i)) > std::sqrt(wa) + std::sqrt(wb) )
+        {
+            return false;
+        }
+    }
+    if ( d == 1 )
+    {
+        return true; // intervals: the box test is exact
     }
     if ( ellipsoids_certified_disjoint(A, B) )
     {
         return false;
     }
-    if ( static_cast<int>(A.mu.size()) > kMaxCertDim )
+    if ( d > kMaxCertDim )
     {
         const Eigen::VectorXd u = B.mu - A.mu;
         if ( u.squaredNorm() > ellipsoid_support(A, u) + ellipsoid_support(B, u) )
@@ -1056,32 +1165,20 @@ inline bool kernel( const EllipsoidRef& A, const EllipsoidRef& B )
             return false;
         }
     }
-
-    Eigen::MatrixXd S = B.Q * B.lambda.cwiseSqrt().cwiseInverse().asDiagonal() * B.Q.transpose();
-    Eigen::MatrixXd M = S * ellipsoid_sigma(A) * S;
-    M = 0.5 * (M + M.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(M);
-    if ( es.info() != Eigen::Success )
+    double l[3], v[3];
+    if ( d == 2 )
     {
-        throw std::runtime_error(
-            "ellipsoid_tree::intersects(Ellipsoid, Ellipsoid): eigensolve failed");
+        detail_ee::gen_eig_fixed<2>(A, B, l, v);
+        return detail_ee::overlap_from_eig(l, v, 2);
     }
-    const Eigen::VectorXd lambdas = es.eigenvalues();
-    const Eigen::VectorXd v       = es.eigenvectors().transpose() * (S * (A.mu - B.mu));
-
-    auto K = [&](double s)
+    if ( d == 3 )
     {
-        double acc = 0.0;
-        for ( int ii = 0; ii < lambdas.size(); ++ii )
-        {
-            acc += (v(ii) * v(ii)) / (1.0 + s * (lambdas(ii) - 1.0));
-        }
-        return 1.0 - s * (1.0 - s) * acc;
-    };
-
-    MinimizeScalarOptions opts;
-    opts.stop_below = 0.0;
-    return minimize_scalar(K, 0.0, 1.0, opts).f >= 0.0;
+        detail_ee::gen_eig_fixed<3>(A, B, l, v);
+        return detail_ee::overlap_from_eig(l, v, 3);
+    }
+    Eigen::VectorXd ld, vd;
+    detail_ee::gen_eig_dynamic(A, B, ld, vd);
+    return detail_ee::overlap_from_eig(ld.data(), vd.data(), d);
 }
 
 // Closest point to mu in the simplex under the Sigma^{-1} metric, by face

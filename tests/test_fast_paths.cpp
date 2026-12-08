@@ -221,3 +221,45 @@ TEST_CASE("closest point in a simplex: Wolfe's algorithm matches face enumeratio
         }
     }
 }
+
+TEST_CASE("ellipsoid-ellipsoid kernel: Newton verdict agrees with a dense scan of K away from tangency")
+{
+    using namespace ellipsoid_tree::detail;
+    std::mt19937 gen(7306);
+    int checked = 0;
+    for ( int d : {2, 3, 4} )
+    {
+        for ( int rep = 0; rep < 300; ++rep )
+        {
+            const Ellipsoid A{th::randn_vector(d, gen, 1.0), th::random_spd(d, gen, 0.05, 1.5)};
+            const Ellipsoid B{th::randn_vector(d, gen, 1.0), th::random_spd(d, gen, 0.05, 1.5)};
+            // Reference: min of K(s) by dense scan of the s(1-s) form.
+            const Eigen::LLT<Eigen::MatrixXd> LB(B.Sigma);
+            const Eigen::MatrixXd Linv = LB.matrixL().solve(Eigen::MatrixXd::Identity(d, d));
+            Eigen::MatrixXd Mw = Linv * A.Sigma * Linv.transpose();
+            Mw = 0.5 * (Mw + Mw.transpose());
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Mw);
+            const Eigen::VectorXd l = es.eigenvalues();
+            const Eigen::VectorXd v = es.eigenvectors().transpose() * (Linv * (A.mu - B.mu));
+            double kmin = 1.0;
+            for ( int ii = 1; ii < 4000; ++ii )
+            {
+                const double s = ii / 4000.0;
+                double acc = 0.0;
+                for ( int jj = 0; jj < d; ++jj )
+                {
+                    acc += v(jj) * v(jj) / (1.0 + s * (l(jj) - 1.0));
+                }
+                kmin = std::min(kmin, 1.0 - s * (1.0 - s) * acc);
+            }
+            if ( std::abs(kmin) < 1e-3 )
+            {
+                continue; // too close to tangency for the scan's resolution
+            }
+            ++checked;
+            CAPTURE(d);
+            CHECK(intersects(A, B) == (kmin >= 0.0));
+        }
+    }
+    CHECK(checked > 600);
+}
