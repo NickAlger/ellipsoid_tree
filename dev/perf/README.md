@@ -36,7 +36,7 @@ Nothing here is compiled by the main CMake build or tested by CI.
 |---|---|
 | Phase 1: B1, B5, C3, E1, E2, D2, C2, D1 | Done (commits 33a5dfc to f178782) |
 | Phase 2: E3, E4, E5, C4 | Done (commits e9d1473 to 89ee5b5) |
-| A2 flat leaf storage | Done (commits 19c5092, 85dc374): flat tree-order arrays, and trees no longer keep the objects (`objects()` removed, `object(i)` reconstructs). Heap per object, 1e6 in 3D: 324 -> 200 B (ellipsoids), 484 -> 188 B (simplices); queries 9-27% faster on memory-sensitive benchmarks. Note: RSS does not show the saving, since glibc keeps the freed input copy for reuse; measure live heap with mallinfo2. |
+| A2 flat leaf storage | Done (commits 19c5092, 85dc374): flat tree-order arrays, and trees no longer keep the objects (`objects()` removed, `object(i)` reconstructs). Memory held per object, 1e6 in 3D: 396 -> 272 B (ellipsoids), 484 -> 380 B (simplices); queries 9-27% faster on memory-sensitive benchmarks. Measuring memory: RSS does not show the saving (glibc keeps the freed input copy for reuse); use mallinfo2, and add hblkhd to uordblks, since large arrays are mmapped and uordblks alone misses them. |
 | A1 compile-time dimension | Not planned (the user's call: compile cost, and doubts about the large-array regime). C4 uses fixed-size types only inside the ellipsoid kernel. |
 | Phase 3: C1, B2, B3/B4, B6 | Undecided |
 
@@ -139,6 +139,7 @@ single-thread scaling sweep behind the review's charts; its output is
 | `nodetest.cpp` | how much pruning the exact ellipsoid node test adds over the center-line plane |
 | `qorder.cpp` | batch point location with queries in random order and in geometric order |
 | `aniso.cpp`, `aniso_counts.cpp` | the curved, slanted 3D sheet workload: times and counts for all three families |
+| `memtest.cpp` | memory a tree holds per object, and the input objects, from `mallinfo2` (small and mmapped blocks) |
 | `python_overhead.py` | cost of wrapping objects in Python and converting batch results |
 
 For CPU profiles: `perf record -F 999 -g build/b_... ; perf report --no-children`.

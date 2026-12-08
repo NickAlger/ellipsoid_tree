@@ -87,8 +87,8 @@ except where noted.
 - Leaf data lives in flat arrays laid out in tree order (box corners, ball
   centers and radii, ellipsoid centers with Q and lambda, simplex vertices
   with their affine maps), and trees no longer keep a copy of the objects.
-  Heap held by a tree of 1e6 objects in 3D: 324 -> 200 B/object for
-  ellipsoids, 484 -> 188 B/object for simplices; queries 9-27% faster on
+  Memory held by a tree of 1e6 objects in 3D: 396 -> 272 B/object for
+  ellipsoids, 484 -> 380 B/object for simplices; queries 9-27% faster on
   the memory-sensitive benchmarks.
 
 ### Changed
