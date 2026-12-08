@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ellipsoid_tree performance review</title>
+<meta name="claude:search" content="A performance review of the ellipsoid_tree C++ library: profiling results at ten thousand to a million objects in one to three dimensions, measured prototype speedups, and a catalog of proposed optimizations with expected gains, costs and tradeoffs. Laid out like a planning-office report with ruled tables, a speedup bar chart and log-scale scaling charts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<style>
+/* VOICE work: an engineering review read by the library's author
+   IDEA a planning-office report: ruled tables, a measured verdict in the margin
+   PICTURE measured speedups from prototypes on the library's own trees, as ruled bars
+   COLOUR stone ground, black ink, brick accent for measured gains, white panels
+   TYPE Schibsted Grotesk throughout, weight contrast for hierarchy
+   LAYOUT title and verdict across the top, speedup chart beneath at full width; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#111010,#ece8e2);--panel:light-dark(#ffffff,#211e1b);--brick:light-dark(#c8371e,#ec6a50);--brick2:light-dark(#e9a596,#7a3527);--muted:light-dark(#57524c,#aaa39a);--rule:light-dark(#cbc6be,#3b3631);--soft:light-dark(#f4f2ee,#1c1917)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance;font-weight:800}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.1;letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance;font-weight:700}
+h3{font-size:19px;line-height:1.25;margin:0 0 6px;font-weight:700}
+p{margin:0 0 12px;max-width:72ch}
+.lede{font-size:18px;max-width:80ch}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+a{color:var(--brick)}
+code{font-size:.92em;overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:700;font-size:14px;border-bottom:2px solid var(--ink)}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.nw{white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);font-weight:700;color:var(--muted);flex:none;max-width:45%}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-bottom:2px solid var(--ink)}
+.toprow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end}
+.verdict{border-left:3px solid var(--brick);padding-left:16px}
+.verdict b{display:block;font-size:15px;margin-bottom:4px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:0;margin-top:24px;border-top:1px solid var(--rule)}
+.figs div{padding:12px 14px 10px 0;border-bottom:1px solid var(--rule)}
+.figs strong{display:block;font-size:clamp(24px,2.6vw,32px);line-height:1.1;font-weight:800;white-space:nowrap}
+.figs span{font-size:14px;color:var(--muted)}
+@media(max-width:820px){.toprow{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="band top">
+ <div class="wrap">
+  <p class="small muted" style="margin-bottom:10px">ellipsoid_tree 0.4.0, branch <code>bvh-families</code> · performance review, December 2026</p>
+  <div class="toprow">
+   <div>
+    <h1>Overhead, not geometry, sets the speed today, and prototypes recover 2–12× on every hot path</h1>
+    <p class="lede">I profiled builds and queries at 10⁴–10⁶ objects in 1D, 2D and 3D. Heap allocation and dynamic-size Eigen dominate the inner loops. A few algorithms also do avoidable work: full sorts in the build, Frank–Wolfe fits that rescan every leaf, exact ellipsoid tests at internal nodes, and full distance solves where an intersection test would do. Pair queries run on one thread.</p>
+   </div>
+   <div class="verdict">
+    <b>Recommendation</b>
+    <p class="small" style="margin:0">Start with the eight low-risk changes in phase 1, which need no API change and fix the worst cases. Then build a fixed-dimension core for d ≤ 3, which accounts for most of the broad 2–4× gains. Leave node layout and leaf buckets until last: they bring the largest memory savings but touch the most code.</p>
+   </div>
+  </div>
+  <div class="figs">
+   <div><strong>10–25%</strong><span>of every profile spent in malloc/free</span></div>
+   <div><strong>61 s</strong><span>self closest pair, 1M overlapping ellipsoids (2D); listing every overlapping pair takes 7 s</span></div>
+   <div><strong>1.0×</strong><span>speedup of pair queries on 2 threads (they run serially)</span></div>
+   <div><strong>7–12×</strong><span>gap between tree k-NN and the library's own KDTree</span></div>
+  </div>
+ </div>
+</header>
+
+<style>
+.chart{margin-top:8px}
+.bar{display:grid;grid-template-columns:minmax(0,17rem) minmax(0,1fr) 4.2rem;gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--rule)}
+.bar .lab{font-size:15px;line-height:1.3}
+.bar .lab small{display:block;color:var(--muted);font-size:13px;white-space:nowrap}
+.track{position:relative;height:22px;background:var(--soft)}
+.track i{position:absolute;inset:0 auto 0 0;background:var(--brick)}
+.track i.proxy{background:repeating-linear-gradient(135deg,var(--brick) 0 6px,var(--brick2) 6px 10px)}
+.track i.est{background:transparent;border:2px dashed var(--brick)}
+.bar .x{font-weight:800;font-size:18px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.axis{display:grid;grid-template-columns:minmax(0,17rem) minmax(0,1fr) 4.2rem;gap:14px;font-size:13px;color:var(--muted)}
+.axis div{position:relative;height:18px}
+.axis span{position:absolute;transform:translateX(-50%)}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--muted);margin:10px 0 0}
+.key i{display:inline-block;width:22px;height:12px;vertical-align:-1px;margin-right:6px;background:var(--brick)}
+@media(max-width:600px){.bar,.axis{grid-template-columns:minmax(0,1fr) 3.6rem}.bar .lab{grid-column:1/-1}.axis>div:first-child{display:none}}
+</style>
+<section class="band" id="speedups">
+ <div class="wrap">
+  <h2>What the prototypes measured</h2>
+  <p>Each bar compares the library today with a prototype run on the <em>same</em> tree, data and machine (single thread, GCC 13 <code>-O3</code>). Every prototype that returns answers was checked against the library and agreed; the k-NN prototype was timed only. A striped bar is a proxy measurement: the cost of an operation the change reduces the query to. The dashed bar is an estimate from a cost model. The scale is logarithmic.</p>
+  <div class="chart" id="bars"></div>
+  <div class="axis" id="baraxis"><div></div><div></div><div></div></div>
+  <div class="key"><span><i></i>Measured prototype</span><span><i style="background:repeating-linear-gradient(135deg,var(--brick) 0 6px,var(--brick2) 6px 10px)"></i>Proxy measurement</span><span><i style="background:transparent;border:2px dashed var(--brick)"></i>Estimate from counts</span></div>
+ </div>
+</section>
+
+<style>
+.navrow{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:15px;font-weight:500;border-block:1px solid var(--rule);padding:12px max(5vw,16px);background:var(--panel)}
+.navrow a{color:var(--ink);text-decoration:none;border-bottom:2px solid var(--brick);padding-bottom:1px}
+@media(min-width:900px){.navrow{position:sticky;top:0;z-index:5}}
+html{scroll-padding-top:64px}
+</style>
+<nav class="navrow scroll" aria-label="Sections">
+ <a href="#plan">Plan</a><a href="#summary">All changes</a><a href="#time">Where the time goes</a><a href="#catalog">Catalog</a><a href="#tradeoffs">Tradeoffs</a><a href="#method">Method</a>
+</nav>
+
+<style>
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:2px solid var(--ink)}
+.phase{padding:16px 18px 18px 0;border-bottom:1px solid var(--rule)}
+.phase+.phase{padding-left:18px;border-left:1px solid var(--rule)}
+.phase h3 span{color:var(--brick)}
+.phase ul{margin:8px 0 0;padding-left:18px}
+.phase li{margin-bottom:4px}
+.phase .out{margin-top:10px;font-size:14px;background:var(--soft);padding:8px 10px}
+@media(max-width:820px){.phases{grid-template-columns:minmax(0,1fr)}.phase+.phase{padding-left:0;border-left:0}}
+</style>
+<section class="band" id="plan" style="background:var(--panel)">
+ <div class="wrap">
+  <h2>A three-phase plan, cheapest and safest first</h2>
+  <p>Gains multiply only roughly, because they overlap: a faster kernel matters less once fewer kernels run. The expected outcomes below already allow for that.</p>
+  <div class="phases">
+   <div class="phase">
+    <h3><span>Phase 1</span> · quick wins, no API change</h3>
+    <ul class="small">
+     <li>B1 nth_element topology (bit-identical trees)</li>
+     <li>B5 1D fits are the node interval</li>
+     <li>C3 cheap screens at ellipsoid nodes</li>
+     <li>E2 intersection test first for distance 0</li>
+     <li>D2 index-aware tie pruning</li>
+     <li>E1 allocation-free distance bounds</li>
+     <li>C2 Morton-ordered batch queries</li>
+     <li>D1 parallel dual-tree descent</li>
+    </ul>
+    <p class="out"><b>Expected:</b> AABB-family builds 2–2.5×; Ellipsoid-family queries about 2×; distance queries at distance 0 6–12×; self closest pair with overlaps 8× or more; large batches 2–3×; pair queries scale with the number of cores.</p>
+   </div>
+   <div class="phase">
+    <h3><span>Phase 2</span> · fixed-dimension core</h3>
+    <ul class="small">
+     <li>A1 compile-time D ∈ {1, 2, 3} paths, dynamic fallback</li>
+     <li>E4 in-place GJK simplex, signed-volume subproblem</li>
+     <li>E5 Voronoi-region closest point in a simplex</li>
+     <li>C4 Newton on the ellipsoid overlap function</li>
+     <li>E3 threshold-bounded leaf evaluation</li>
+    </ul>
+    <p class="out"><b>Expected:</b> kernels 2.5–13×, traversal 1.4–2.4×, k-NN 3–6×, distance queries over ellipsoids and simplices 3–6×. Compile time and binary size grow; the Python build needs a plan for that.</p>
+   </div>
+   <div class="phase">
+    <h3><span>Phase 3</span> · structure and memory</h3>
+    <ul class="small">
+     <li>C1 depth-first node layout and leaf buckets</li>
+     <li>A2 leaf data in flat arrays</li>
+     <li>B2 contiguous keys, parallel subtree build</li>
+     <li>B3, B4 hierarchical fit oracle and cheaper oracles</li>
+     <li>B6 revisit default fit settings</li>
+    </ul>
+    <p class="out"><b>Expected:</b> node memory 4–8× smaller, queries another 1.2–1.5×, Ball and Ellipsoid builds 5–10× and linear in N at the top of the tree.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<style>
+.sum td:first-child{font-weight:700;white-space:nowrap}
+.tag{display:inline-block;font-size:13px;padding:1px 7px;border:1px solid var(--rule);white-space:nowrap}
+.tag.m{border-color:var(--brick);color:var(--brick)}
+.lv{white-space:nowrap}
+</style>
+<section class="band" id="summary">
+ <div class="wrap">
+  <h2>All 22 changes at a glance</h2>
+  <p>“Gain” is for the operation the change targets. <span class="tag m">measured</span> means a prototype or proxy run; <span class="tag">est.</span> means derived from counts and kernel timings. Effort: S is about a day, M a few days, L a week or more.</p>
+  <div class="scroll">
+  <table class="stack sum">
+   <thead><tr><th>ID</th><th>Change</th><th>Targets</th><th>Gain</th><th>Effort</th><th>Main cost</th></tr></thead>
+   <tbody id="sumrows"></tbody>
+  </table>
+  </div>
+ </div>
+</section>
+
+<style>
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;margin-top:12px}
+.panel{background:var(--panel);padding:16px 16px 10px;border-top:2px solid var(--ink)}
+.fig{position:relative;min-height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.leg{margin:6px 0 0;line-height:1.7}.leg:empty{display:none}
+svg text{font:13px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.seg{display:inline-flex;border:1px solid var(--ink);margin:4px 0 8px}
+.seg button{font:inherit;font-size:15px;min-height:44px;min-width:64px;border:0;background:transparent;color:var(--ink);cursor:pointer;padding:0 14px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;margin-top:28px}
+@media(max-width:820px){.charts,.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="time">
+ <div class="wrap">
+  <h2>Where the time goes</h2>
+  <p>Query time per query grows with log N, plus a cache penalty once the tree stops fitting in cache. Builds with fitted Ball and Ellipsoid nodes cost 25–70× more than AABB builds and scale like N log N. Every curve is single-threaded.</p>
+  <div class="seg" role="group" aria-label="Dimension"><button id="d2" aria-pressed="false">2D</button><button id="d3" aria-pressed="true">3D</button></div>
+  <div class="charts">
+   <div class="panel"><h3>Query cost vs number of objects</h3><p class="small muted" style="margin:0">µs per query, log–log. The two self-pair series are µs per object.</p><div class="fig" id="qfig"><svg id="qsvg" role="img" aria-label="Query time per query against N"></svg></div><p class="small leg"></p></div>
+   <div class="panel"><h3>Build cost vs number of objects</h3><p class="small muted" style="margin:0">µs per object, log–log, default options (20 shape iterations, fit from leaves).</p><div class="fig" id="bfig"><svg id="bsvg" role="img" aria-label="Build time per object against N"></svg></div><p class="small leg"></p></div>
+  </div>
+
+  <div class="two">
+   <div>
+    <h3>Profiles: the top of every list is overhead</h3>
+    <p class="small">perf samples, 3D, 10⁵ objects. Every hot path spends a large share in malloc/free and in Eigen's dynamic-size machinery.</p>
+    <div class="scroll"><table class="stack">
+     <thead><tr><th>Workload</th><th>Largest costs</th></tr></thead>
+     <tbody>
+      <tr><td data-l="Workload">Point location, mesh</td><td data-l="Largest costs">traversal loop 47%, dynamic mat-vec in the simplex test 18%, kernel 6%</td></tr>
+      <tr><td data-l="Workload">Ellipsoid range query</td><td data-l="Largest costs">ellipsoid kernel + eigensolver 26%, box–ellipsoid 11%, malloc/free 15%, temporaries 13%</td></tr>
+      <tr><td data-l="Workload">Self pairs, ellipsoids</td><td data-l="Largest costs">ellipsoid kernel + eigensolver 39%, malloc/free 12%, node test 6%</td></tr>
+      <tr><td data-l="Workload">Closest object to a point</td><td data-l="Largest costs">node bounds 19% (3 vectors allocated per call), malloc/free 16%, heap bookkeeping 11%</td></tr>
+      <tr><td data-l="Workload">10-NN, points</td><td data-l="Largest costs">search loop 28%, malloc/free 23%, center-line bound 14% (redundant for box nodes)</td></tr>
+      <tr><td data-l="Workload">Ellipsoid-tree build</td><td data-l="Largest costs">trust-region farthest point 29%, Frank–Wolfe oracle scan 12%, malloc/free 12%, small eigensolves 11%</td></tr>
+      <tr><td data-l="Workload">AABB-tree build, 1M points</td><td data-l="Largest costs">std::sort inside the topology ≈57%, the rest of the topology loop ≈39%</td></tr>
+     </tbody>
+    </table></div>
+   </div>
+   <div>
+    <h3>Build phases, 3D, 10⁵ objects</h3>
+    <p class="small">Seconds, single thread. The topology dominates AABB trees; the node fits dominate everything else.</p>
+    <div class="scroll"><table>
+     <thead><tr><th>Tree</th><th class="n">Total</th><th class="n">Topology</th><th class="n">Fit</th><th class="n">Other</th></tr></thead>
+     <tbody id="phaserows"></tbody>
+    </table></div>
+   </div>
+  </div>
+
+  <div class="two">
+   <div>
+    <h3>Per-call kernel costs today</h3>
+    <p class="small">ns per call, 3D, precomputed eigendecompositions. Closest-point calls are full solves with the polish off.</p>
+    <div class="scroll"><table>
+     <thead><tr><th>Operation</th><th class="n">ns</th></tr></thead>
+     <tbody id="kernrows"></tbody>
+    </table></div>
+   </div>
+   <div>
+    <h3>Threads: batch queries scale, pair queries do not</h3>
+    <p class="small">1 vs 2 threads on this 2-core machine.</p>
+    <div class="scroll"><table>
+     <thead><tr><th>Operation</th><th class="n">1 thread</th><th class="n">2 threads</th><th class="n">Speedup</th></tr></thead>
+     <tbody id="thrrows"></tbody>
+    </table></div>
+    <h3 style="margin-top:20px">Memory per object at 10⁶</h3>
+    <p class="small">Tree plus its copy of the leaves. The tree stores 2N−1 nodes with six arrays each, and every leaf object owns 2–3 heap blocks.</p>
+    <div class="scroll"><table>
+     <thead><tr><th>Tree</th><th class="n">2D</th><th class="n">3D</th></tr></thead>
+     <tbody>
+      <tr><td>AABBTree&lt;Point&gt;</td><td class="n">156 B</td><td class="n">196 B</td></tr>
+      <tr><td>AABBTree&lt;Ellipsoid&gt;</td><td class="n">276 B</td><td class="n">388 B</td></tr>
+      <tr><td>AABBTree&lt;Simplex&gt;</td><td class="n">324 B</td><td class="n">471 B</td></tr>
+      <tr><td>BallTree&lt;Ellipsoid&gt;</td><td class="n">332 B</td><td class="n">460 B</td></tr>
+     </tbody>
+    </table></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<style>
+.area{margin-top:36px;border-top:2px solid var(--ink);padding-top:14px}
+.area>p{max-width:80ch}
+.item{background:var(--panel);margin-top:14px;padding:16px 18px}
+.ih{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:10px}
+.ih h3{margin:0}
+.ih .id{font-weight:800;color:var(--brick);font-size:19px}
+.ig{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px}
+.ig div{font-size:15px}
+.ig b{display:block;font-size:13px;color:var(--muted);font-weight:700;margin-bottom:2px}
+.ig p{margin:0 0 6px;font-size:15px}
+.gain{border-left:3px solid var(--brick);padding-left:10px}
+@media(max-width:700px){.ig{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="catalog" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>The catalog: problem, change, gain and cost for each algorithm</h2>
+  <p>Grouped by the part of the library the change touches. Where a change keeps results bit-identical, the entry says so. A change that only alters fitted volumes never changes query results, because correctness depends only on containment.</p>
+
+  <div class="area">
+   <h2>A · Numeric core (affects everything)</h2>
+   <p>All geometry runs on <code>VectorXd</code>, <code>MatrixXd</code> and <code>Ref</code>. For d ≤ 3 the arithmetic takes a few nanoseconds; the allocations, size checks and non-unrolled loops around it take ten times longer.</p>
+   <article class="item">
+    <div class="ih"><span class="id">A1</span><h3>Compile-time dimension for d = 1, 2, 3</h3><span class="tag m">measured</span><span class="tag">effort L</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Every kernel, bound and support function builds dynamic temporaries. A box-overlap test costs 20–24 ns and a point-in-ellipsoid test 36–40 ns. GJK spends 700–950 ns per iteration, mostly copying <code>std::vector&lt;VectorXd&gt;</code> simplices and running a dynamic complete orthogonal decomposition.</p></div>
+     <div><b>Change</b><p>Template the <code>detail</code> layer on a dimension <i>D</i> (1, 2, 3, or <code>Dynamic</code> for higher d) and dispatch once per tree and per query. <code>with_small_dim</code> already does this inside the fits. Store node boxes, node volumes and leaf data as fixed-size arrays.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Measured on the same data: box test 7–13×, point in ellipsoid 2.5×, ellipsoid–ellipsoid kernel 2.6× (2D) and 3.1× (3D), GJK 3.5–3.8×, point-location traversal 1.4–2.4× (less at 10⁶, where cache misses dominate), and k-NN 3–6× together with E1.</p></div>
+     <div><b>Costs and tradeoffs</b><p>The largest refactor here: <code>intersections.hpp</code>, <code>distances.hpp</code> and the <code>detail</code> headers become templates. Each tree type instantiates four times, so compile time and binary size grow 3–4×. The Python bindings already need ~2.8 GB per translation unit, so they would need finer splitting or fixed paths for D ∈ {2, 3} only. Tests must cover both the fixed and dynamic paths. The public API is unchanged.</p><p><b style="display:inline">Cheaper half-step:</b> keep dynamic types but stop allocating, using inline-capacity vectors (<code>Matrix&lt;double,Dynamic,1,0,4,1&gt;</code>, with a heap fallback for d &gt; 4) or per-thread scratch buffers. That should recover perhaps half the gain with much less churn.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">A2</span><h3>Leaf data in flat arrays, in tree order</h3><span class="tag">est.</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Leaves are a <code>std::vector&lt;Ellipsoid&gt;</code> (or Simplex, Ball, AABB), and each object owns separate heap blocks. Precomputed data sits elsewhere again: simplex maps are a <code>vector&lt;MatrixXd&gt;</code>. Each leaf test follows two or three pointers to scattered memory, and the tree copies all the input objects.</p></div>
+     <div><b>Change</b><p>Store what the kernels read (center, Q, λ; the simplex affine map; box corners) in flat arrays permuted into tree order, so a leaf bucket is one contiguous run.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Fewer cache misses in the leaf tests (part of the C1 gains). About 2× less memory per object once combined with leaf buckets: roughly 390 → 150–200 B for 3D ellipsoids.</p></div>
+     <div><b>Costs and tradeoffs</b><p><code>object(i)</code> returns <code>const Leaf&amp;</code> and <code>objects()</code> returns the whole vector. Keeping those signatures means also keeping the original vector, which gives up the memory saving. Changing them to return by value is an API change. <code>rescale</code> must update both copies.</p></div>
+    </div>
+   </article>
+  </div>
+
+  <div class="area">
+   <h2>B · Tree build</h2>
+   <p>AABB builds spend 70–85% in the topology. Ball and Ellipsoid builds spend 95–99% fitting node volumes: the fit is a Frank–Wolfe (Khachiyan / Yıldırım) solve at every node over every leaf under it, which is O(N log N · I) oracle work for I iterations.</p>
+   <article class="item">
+    <div class="ih"><span class="id">B1</span><h3>Partition with nth_element instead of sorting</h3><span class="tag m">measured</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p><code>build_topology</code> fully sorts each node's range along its widest axis. That is O(N log² N) and serial; more than half of a 1M-point AABB build is spent inside <code>std::sort</code>. <code>geometric_sort</code> repeats the same pattern.</p></div>
+     <div><b>Change</b><p>Use <code>std::nth_element</code> at <code>heap_left_size</code> with the same (key, index) comparator. Because the comparator is a strict total order, the set of elements on each side is unique, so the trees are bit-identical; the prototype confirmed this at 10⁵, 10⁶ and 4·10⁶.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Topology 2.8–3.2× (1M: 1.56 → 0.49 s; 4M: 9.7 → 3.3 s), so AABB-family builds about 2–2.5×. It also speeds up <code>geometric_sort</code>, which C2 can then use cheaply.</p></div>
+     <div><b>Costs and tradeoffs</b><p>None. About five lines.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">B2</span><h3>Contiguous keys and parallel subtree builds</h3><span class="tag">est.</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Each node computes its key bounds and partitions by gathering <code>keys(axis, perm[i])</code>, which is a cache miss per element at large N. The top levels are inherently serial. In the prototype, level-by-level threading gained nothing on 2 cores because the work is memory-bound.</p></div>
+     <div><b>Change</b><p>Move (key, index) records physically during partitioning, so each range is contiguous. Below the first log₂(threads)+3 levels, build subtrees as independent parallel tasks.</p></div>
+     <div class="gain"><b>Expected gain</b><p>About 1.5–2× single-threaded from locality, and close to linear in cores below the top levels. The 1M build would drop from ~0.5 s after B1 to under 0.1 s on 8 cores.</p></div>
+     <div><b>Costs and tradeoffs</b><p>2–3× more temporary memory during the build (records instead of indices). Determinism is kept, because each subtree's work is independent.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">B3</span><h3>Fit nodes with a hierarchical farthest-point oracle</h3><span class="tag m">measured</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Every Frank–Wolfe step asks for the item farthest from the current center (in the node's metric for ellipsoids). Today that scans a cheap bound for every leaf under the node, then solves exactly where the bound could win. Two more full exact passes certify the result. The root alone touches all N leaves about 20 times. A 1M-ellipsoid ball tree in 3D takes 74 s to build.</p></div>
+     <div><b>Change</b><p>Fit bottom-up, level by level. Answer each argmax with a best-first search over the node's already-fitted subtree, since child volumes give certified upper bounds. Certify the result the same way. In a prototype test, one such query over 10⁵ ellipsoids took 2.6 µs versus 46 ms for a brute-force exact scan.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Ball&lt;Ellipsoid&gt; prototype: 1.7–2.2× (3D 10⁵: 5.85 → 3.32 s; 1M: 74 → 34 s), with radii equal to 10⁻⁹ relative. The cost per node no longer grows with subtree size, which removes the O(N) work at the top of the tree and makes the fit parallelize evenly.</p></div>
+     <div><b>Costs and tradeoffs</b><p>The fits must run bottom-up by level (parallel within a level), not in any order. Ellipsoid nodes need farthest bounds in the node metric for child volumes; <code>farthest_metric_cheap</code> already provides them. The gain is capped because most cost sits at the many small nodes; see B4.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">B4</span><h3>Cheaper fit oracles, closed-form leaves, additive moments, warm starts</h3><span class="tag">est.</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Each internal node makes 17–21 oracle calls with about 2 exact farthest-point solves each, and each solve (a 1D trust-region dual) costs ~360 ns. Leaf nodes run the general path even though the answer is known. Moment matching rescans every leaf at every node.</p></div>
+     <div><b>Change</b><ul class="small" style="margin:0;padding-left:18px"><li>Fixed-size trust-region solve (part of A1).</li><li>Closed-form leaf volumes: the ball around one ellipsoid is (μ, √λ<sub>max</sub>), and the ellipsoid around one ellipsoid is that ellipsoid plus padding.</li><li>First and second moments summed from the children, which is O(N) in total.</li><li>Start each parent's Frank–Wolfe measure from its children's active atoms.</li></ul></div>
+     <div class="gain"><b>Expected gain</b><p>2–4× on top of B3: about 3× from the fixed-size oracle, and fewer iterations from warm starts. Together with B3, Ball and Ellipsoid builds should improve 5–10×.</p></div>
+     <div><b>Costs and tradeoffs</b><p>Warm starts change the Frank–Wolfe path, so fitted volumes differ by about 1e-3 relative (the stopping tolerance) and trees are no longer bit-identical across versions. Queries are unaffected. Additive moments change the floating-point summation order, which has the same consequence.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">B5</span><h3>In 1D, every node volume is the node interval</h3><span class="tag">est.</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>In 1D, balls and ellipsoids are intervals, so the optimal Ball or Ellipsoid node is the node box. The fits still run the full solver: Ball&lt;Ellipsoid&gt; takes 2.3 s at 10⁵ in 1D, while an AABB tree over ten times as many 1D ellipsoids builds in 1.0–1.5 s.</p></div>
+     <div><b>Change</b><p>For d = 1, set the node volume from the node box and skip the solver.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Ball and Ellipsoid builds in 1D become as cheap as AABB builds (about 20×), with tighter nodes (optimal and exact).</p></div>
+     <div><b>Costs and tradeoffs</b><p>None. For bigger 1D gains, a sorted array with binary search would beat any tree: point location in 1M intervals costs 1.5 µs per query today, versus well under 0.3 µs for binary search. That is a separate feature, not proposed here.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">B6</span><h3>Revisit the default fit settings once the kernels are fast</h3><span class="tag m">measured</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>With today's costs, tight fits do not pay for themselves on the workloads tested. A 3D range query over 10⁵ ellipsoids:</p>
+      <div class="scroll"><table class="small">
+       <thead><tr><th>Tree, fit</th><th class="n">Build</th><th class="n">µs / query</th></tr></thead>
+       <tbody id="fitrows"></tbody>
+      </table></div></div>
+     <div><b>Change</b><p>Decide after A1 and C3, which change the balance. At that point, consider defaults that depend on N: for example, fit from children above 10⁵ objects, or fewer iterations for leaves that are ellipsoids.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Up to 19× faster default builds for Ball trees, for queries about 16% slower (measured today: 5.62 → 0.29 s, 115 → 134 µs).</p></div>
+     <div><b>Costs and tradeoffs</b><p>This is a judgment call about the defaults. The tight-fit story in the README and hero image remains true for pruning, but benchmarks should state the build cost next to it.</p></div>
+    </div>
+   </article>
+  </div>
+
+  <div class="area">
+   <h2>C · Single-tree intersection queries</h2>
+   <p>A point-location query in a mesh of 1M cells makes 54 node tests (2D) or 118 (3D) and 2.3 or 8.2 leaf tests. At ~20 ns per node visit, the cost is set by memory traffic, not arithmetic.</p>
+   <article class="item">
+    <div class="ih"><span class="id">C1</span><h3>Depth-first node layout and leaf buckets</h3><span class="tag m">measured</span><span class="tag">effort L</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>The implicit heap layout (children at 2b+1, 2b+2) scatters every subtree across memory. One object per leaf means 2N−1 nodes. Each node stores lo, hi, start, stop, i2e and measure: 68 B in 3D, ~136 B per object.</p></div>
+     <div><b>Change</b><p>Lay nodes out depth-first, with the left child next to its parent and an explicit right-child index. Stop splitting at B ≈ 4–8 objects per leaf. Recompute <code>measure</code> from the box, and store <code>start</code>/<code>stop</code> only for leaves.</p>
+      <svg viewBox="0 0 420 120" style="width:100%;max-width:440px;height:auto;margin-top:6px" role="img" aria-label="Heap layout versus depth-first layout with buckets">
+       <g font-size="12" style="font:12px 'Schibsted Grotesk',sans-serif">
+        <text x="0" y="14" style="fill:var(--ink);stroke:none">Heap: one root-to-leaf path touches cells far apart</text>
+        <g id="cells"></g>
+        <text x="0" y="78" style="fill:var(--ink);stroke:none">Depth-first + buckets: a path stays near the front of its run</text>
+       </g>
+      </svg></div>
+     <div class="gain"><b>Expected gain</b><p>Prototype (fixed-size in both), 10⁵–10⁶: depth-first layout 1.0–1.3×, buckets of 8 another 1.15–1.5×. Node memory falls 4–8×. Leaf buckets also cut the build (fewer nodes to fit) and dual-tree node pairs.</p></div>
+     <div><b>Costs and tradeoffs</b><p>A structural change: <code>2b+1</code> arithmetic runs through traversals, dual-tree descent, fits, plotting and tests, and <code>external_index(node)</code> assumes one object per leaf. Bucket size trades node tests against leaf tests: buckets should be small when leaf kernels are expensive (ellipsoids, GJK) and larger for points and boxes, which suggests a default that depends on the leaf type.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">C2</span><h3>Process batch queries in Morton order</h3><span class="tag m">measured</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p><code>*_batch</code> runs queries in the caller's order, so consecutive queries descend unrelated paths and miss cache at every level.</p></div>
+     <div><b>Change</b><p>Inside each batch call, sort the query centers along a Morton (Z-order) curve with a radix sort, run in that order, and write the results back in the original order. The parallel chunks then follow the curve too.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Measured on the library as it stands: point location in a mesh, 2.0–3.1× (3D 1M: 6.67 → 2.18 µs per query) not counting the sort. A Morton radix sort should cost 30–60 ns per query. The library's <code>geometric_sort</code> costs ~1 µs per query today, mostly from the full sorts that B1 removes.</p></div>
+     <div><b>Costs and tradeoffs</b><p>O(M) extra memory for the permutation. Skip it below about 10³ queries, where the sort cannot pay off. Results are identical.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">C3</span><h3>Screen ellipsoid nodes cheaply; keep the exact test for leaves</h3><span class="tag m">measured counts</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>At internal Ellipsoid nodes, the test after the box check is the exact ellipsoid–ellipsoid kernel (eigensolve plus a 1D minimization, ~1 µs). Of 133 such tests per 3D query it prunes 20, and the plane normal to the center line, which costs two support functions, already prunes 16 of those. In 2D it prunes 2.7 of 44, and the plane gets 2.2. As a result, Ellipsoid trees answer range queries 2× slower than AABB trees, both on uniform data (243 vs 125 µs) and on a curved, slanted sheet chosen to favour them (80 vs 36 µs).</p></div>
+     <div><b>Change</b><p>At internal nodes, run only cheap sound screens: the box, the center-line plane, and perhaps the node's enclosing ball against the query. The exact kernel stays in the narrow phase.</p></div>
+     <div class="gain"><b>Expected gain</b><p>About 2× on Ellipsoid-tree queries. From the cost model, the ~133 exact node tests per 3D query (~1 µs each) become screens costing tens of nanoseconds, and only the ~4 subtrees per query that just the exact test pruned add work. That brings the Ellipsoid family to parity with Ball and AABB trees.</p></div>
+     <div><b>Costs and tradeoffs</b><p>None for correctness, since node tests only prune. A few more node and leaf tests: the ~4 subtrees per 3D query that only the exact test pruned are now descended.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">C4</span><h3>Faster exact ellipsoid–ellipsoid test</h3><span class="tag m">measured, part</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>The narrow phase for overlapping ellipsoid pairs costs 0.8 µs (2D) and 1.2 µs (3D). It runs a dynamic eigensolve and then Brent's method on K(s), even though K is convex and smooth on (0, 1).</p></div>
+     <div><b>Change</b><p>A closed-form 2×2 and 3×3 symmetric eigensolve (<code>computeDirect</code>), then a safeguarded Newton iteration on K. Keep the early exit once a value K(s) &lt; 0 certifies separation.</p></div>
+     <div class="gain"><b>Expected gain</b><p>2.6–3.1× measured from fixed size alone, and probably another 1.5–2× from Newton, which needs fewer evaluations of K than Brent's method. This directly speeds up self pairs and range queries, where the kernel is 26–39% of the profile.</p></div>
+     <div><b>Costs and tradeoffs</b><p><code>computeDirect</code> is slightly less accurate for nearly repeated eigenvalues, which is harmless here because the criterion uses only <i>v</i><sub>i</sub>² / (1 + s(λ<sub>i</sub>−1)). Newton needs a bracket fallback to stay robust.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">C5</span><h3>CSR output for batch results</h3><span class="tag">est.</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p><code>collisions_batch</code> returns <code>vector&lt;vector&lt;int&gt;&gt;</code>: one allocation per query, and in Python a list of lists. In the Python benchmark, conversion added ~1 µs per query (4.3 vs 3.3 µs).</p></div>
+     <div><b>Change</b><p>An additional CSR form: offsets plus indices. In Python that is two NumPy arrays.</p></div>
+     <div class="gain"><b>Expected gain</b><p>~1 µs per query in Python; small in C++.</p></div>
+     <div><b>Costs and tradeoffs</b><p>An additional API, to document and test. The current form stays.</p></div>
+    </div>
+   </article>
+  </div>
+
+  <div class="area">
+   <h2>D · Pair queries between trees</h2>
+   <article class="item">
+    <div class="ih"><span class="id">D1</span><h3>Parallel dual-tree descent</h3><span class="tag">est.</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p><code>collision_pairs</code>, <code>self_collision_pairs</code>, <code>closest_pair</code> and <code>farthest_pair</code> run on one thread. Self pairs for 1M ellipsoids in 3D take 33 s, and adding a second thread changed nothing (0.94×).</p></div>
+     <div><b>Change</b><p>Expand node pairs breadth-first until there are about 64 per thread. Then process the frontier with <code>parallel_for</code> into per-thread buffers and concatenate them in frontier order, which keeps the output deterministic. For the best-pair searches, share the pruning threshold through an atomic and merge the per-thread winners.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Close to linear in cores, as batch queries already show (2.0–2.2× on 2 cores). <code>pick_batches</code> benefits too, since it calls <code>self_collision_pairs</code>.</p></div>
+     <div><b>Costs and tradeoffs</b><p>The output order of pairs changes, though it is already documented as unspecified. Best-pair searches tie-break by index, so the merge must apply the same rule. Results are identical.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">D2</span><h3>Tie-aware pruning when the best distance is 0</h3><span class="tag m">proxy</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Ties go to the smallest (i, j). Once the best distance reaches 0, every overlapping pair must still be checked, each with a full GJK distance. <code>self_closest_pair</code> on 1M overlapping ellipsoids (2D) takes 61 s, against 7.3 s to list every overlapping pair; in 3D it takes 78 s at only 10⁵.</p></div>
+     <div><b>Change</b><p>Store the smallest external index under each node. With the threshold at 0, prune node pairs whose smallest possible (i, j) cannot beat the current best, and decide candidate pairs with the intersection kernel instead of GJK.</p></div>
+     <div class="gain"><b>Expected gain</b><p>At least 8× (the proxy is listing every overlapping pair). With index pruning the search mostly follows the leftmost subtrees, so 100× or more is plausible.</p></div>
+     <div><b>Costs and tradeoffs</b><p>One int per node. Results are identical.</p></div>
+    </div>
+   </article>
+  </div>
+
+  <div class="area">
+   <h2>E · Distance queries</h2>
+   <p>The best-first search itself is efficient: 10-NN evaluates exactly 10 leaves. The time goes to allocation in node bounds, and to leaves solved exactly when a cheaper test would decide them.</p>
+   <article class="item">
+    <div class="ih"><span class="id">E1</span><h3>Allocation-free node bounds and ranking</h3><span class="tag m">measured</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Each node bound allocates three vectors (two centers and a direction), and each ranked leaf carries a <code>DistanceResult</code> with two heap vectors. That comes to ~250 ns per node. For AABB nodes and point queries the center-line bound is also redundant, because the box distance is already exact. 10-NN over 1M points takes 17–31 µs per query, against 2.5–3.9 µs for the library's own <code>KDTree</code>.</p></div>
+     <div><b>Change</b><p>Fixed-size, allocation-free bounds; skip the center-line bound where the box distance already dominates it; keep witness points out of the ranking pass and compute them only for the winners.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Prototype on the same tree: 3–6× (1M 2D: 17.4 → 3.9 µs; 3D: 31.4 → 10.8 µs). Leaf buckets (C1) should close most of the remaining gap to the KDTree.</p></div>
+     <div><b>Costs and tradeoffs</b><p>Mostly part of A1. Results are identical.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">E2</span><h3>Run the intersection test first when a leaf could be at distance 0</h3><span class="tag m">proxy</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>For a point inside a mesh, or among overlapping objects, the answer has distance 0 and the tie rule forces evaluation of every candidate. Each one gets a full projection or GJK solve: in a 3D mesh, 8.1 evaluations per query, 5.3 of them rejected, at ~1.8 µs each. The closest-point query costs 35 µs, against 2.9 µs to list the cells that contain the point.</p></div>
+     <div><b>Change</b><p>In the ranking pass, try the intersection kernel first (35–100 ns). If it hits, the raw distance is 0 and no solve is needed; otherwise compute the distance. Witness points are computed only for the winners, as now.</p></div>
+     <div class="gain"><b>Expected gain</b><p>For queries at distance 0 the cost approaches point location: 12× in 3D (34.6 → 2.9 µs) and 6.5× in 2D, measured as a proxy. There is no extra cost elsewhere: <code>closest()</code> already runs the kernel on every leaf, after the solve; this only moves it first.</p></div>
+     <div><b>Costs and tradeoffs</b><p>Results are identical: distance 0 exactly when the kernel reports a hit is already a library invariant.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">E3</span><h3>Stop leaf solves at the current threshold</h3><span class="tag">est.</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Candidates that turn out farther than the current k-th best are still solved to 10⁻¹². That is 0.4–3.9 wasted full solves per query on ellipsoids and simplices.</p></div>
+     <div><b>Change</b><p>Pass the threshold into GJK and the projections. Stop as soon as the certified lower bound exceeds the threshold, since that leaf cannot enter the top k.</p></div>
+     <div class="gain"><b>Expected gain</b><p>1.3–2× on closest queries over ellipsoids and simplices, depending on how many candidates are rejected.</p></div>
+     <div><b>Costs and tradeoffs</b><p>Results are identical: the ranking still equals brute force with the polish off, because a rejected leaf has a raw distance at least its lower bound, which is above the threshold.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">E4</span><h3>A lean GJK</h3><span class="tag m">measured, part</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>An ellipsoid pair costs 5.4 µs in 2D and 13.9 µs in 3D, over only 7 and 14 iterations (median, tolerance 10⁻¹²). Each iteration copies the simplex vectors and solves a dynamic complete orthogonal decomposition.</p></div>
+     <div><b>Change</b><p>A fixed-size, in-place simplex (A1), then a signed-volume subalgorithm (Montanari, Petrinic &amp; Barbieri 2017) for the affine subproblem, with the complete orthogonal decomposition kept as the fallback in degenerate cases.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Fixed size alone: 3.5–3.8× (3D: 13.2 → 3.7 µs). The subalgorithm probably adds ~2×.</p></div>
+     <div><b>Costs and tradeoffs</b><p>Signed volumes need care near degenerate simplices, where the current decomposition is very robust. Keeping it as a fallback adds code but no risk.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">E5</span><h3>Closest point in a simplex by Voronoi regions</h3><span class="tag">est.</span><span class="tag">effort M</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p><code>closest_point_in_simplex</code> enumerates all 2<sup>d+1</sup>−1 faces with dynamic LDLT solves: 0.9 µs in 2D and 1.8 µs in 3D. It runs at every simplex leaf in closest queries and in <code>SimplexMesh</code>.</p></div>
+     <div><b>Change</b><p>For d ≤ 3, a fixed-size Voronoi-region walk (Ericson, <i>Real-Time Collision Detection</i>, ch. 5), or the same subalgorithm as E4.</p></div>
+     <div class="gain"><b>Expected gain</b><p>5–10× per call, based on typical costs of fixed-size triangle and tetrahedron projections.</p></div>
+     <div><b>Costs and tradeoffs</b><p>Code specific to each dimension, with the general enumeration kept for higher d and lower-dimensional simplices.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">E6</span><h3>Skip the agreement kernel when the gap is clearly positive</h3><span class="tag">est.</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p><code>closest()</code> always runs the intersection kernel too, to agree exactly with <code>intersects()</code>. For ellipsoid pairs that is an extra ~1 µs eigensolve per call.</p></div>
+     <div><b>Change</b><p>Call the kernel only when GJK's certified lower bound is within a small multiple of the tolerance of 0.</p></div>
+     <div class="gain"><b>Expected gain</b><p>1.1–1.2× on ellipsoid distance queries.</p></div>
+     <div><b>Costs and tradeoffs</b><p>Needs a careful argument, plus tests, that the kernel cannot report a hit when the certified gap exceeds the margin. This is the riskiest change for the smallest gain, so it has the lowest priority. After E2, tree searches no longer need it; it would help only direct <code>closest_points</code> calls.</p></div>
+    </div>
+   </article>
+  </div>
+
+  <div class="area">
+   <h2>F · Python and compiler settings</h2>
+   <article class="item">
+    <div class="ih"><span class="id">F1</span><h3>Array constructors in Python</h3><span class="tag m">measured</span><span class="tag">effort S</span></div>
+    <div class="ig">
+     <div><b>Problem</b><p>Building a tree from N objects in Python first wraps N <code>Ellipsoid</code> objects, at 1.3 µs each, which is about as long as the C++ build itself.</p></div>
+     <div><b>Change</b><p><code>EllipsoidTree.from_arrays(mu, Sigma)</code> and similar for balls, boxes and simplices, taking (N, d) and (N, d, d) arrays.</p></div>
+     <div class="gain"><b>Expected gain</b><p>Removes ~1.3 s per 10⁶ objects, plus the memory for the Python objects.</p></div>
+     <div><b>Costs and tradeoffs</b><p>A small API addition.</p></div>
+    </div>
+   </article>
+   <article class="item">
+    <div class="ih"><span class="id">F2</span><h3>Not now: <code>-march=native</code> and explicit SIMD</h3><span class="tag m">measured</span><span class="tag">no change</span></div>
+    <div class="ig">
+     <div><b>Finding</b><p><code>-march=native</code> changed nothing: point location 6.15 vs 6.25 µs, range query 127 vs 139 µs, closest 27.6 vs 26.9 µs. The code is bound by overhead and memory, not arithmetic.</p></div>
+     <div><b>When it would matter</b><p>After A1 and C1, a 4-wide node (four child boxes tested in one SIMD pass) is the classic next step for point and box queries. It should be reconsidered then, not before.</p></div>
+    </div>
+   </article>
+  </div>
+ </div>
+</section>
+
+<style>
+.tt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 36px}
+.tt h3{border-top:1px solid var(--ink);padding-top:10px}
+.tt p{font-size:15px}
+@media(max-width:820px){.tt{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="tradeoffs" style="background:var(--panel)">
+ <div class="wrap">
+  <h2>The tradeoffs that need your call</h2>
+  <div class="tt">
+   <div><h3>Code architecture: templates vs simplicity</h3><p>A1 is where most of the broad gain lives, and it is the change that most alters how the code reads. Making it fully templated (D = 1, 2, 3, Dynamic) gives the full speed but multiplies instantiations and compile memory. A middle path is fixed-size storage and kernels, with traversals templated on D and generic code kept for d &gt; 3. The inline-capacity half-step (no allocations, still dynamic loops) is the cheapest way to get the first half of the gain and can come first, because it does not block the full version.</p></div>
+   <div><h3>API: <code>object(i)</code> by reference</h3><p>Returning <code>const Leaf&amp;</code> and the whole <code>objects()</code> vector pins the leaf storage to an array of separate structs. A2's memory savings need either a second copy (no saving) or value returns. Since the current branch is still 0.4.0 and unreleased, now is the cheapest moment to loosen this if you want to.</p></div>
+   <div><h3>Memory vs flops</h3><p>Precomputing eigendecompositions (on by default) is clearly right: computing one on the fly costs 535 ns in 3D, against a 36 ns point test. Leaf buckets cut memory 4–8× but cost extra leaf tests, so set B by leaf type. Batch sorting costs O(M) memory and pays only above ~10³ queries.</p></div>
+   <div><h3>Build vs query</h3><p>Today a fully fitted Ball tree costs 25× the AABB build and buys 8% faster range queries; the Ellipsoid tree costs about 65× and queries 2× slower, mostly because of C3. After C3, A1 and B3–B4 the picture changes; re-measure before changing defaults (B6). The <code>shape_iterations</code> and <code>from_children</code> options already give users the dial.</p></div>
+   <div><h3>Small vs large problems</h3><p>Every change here also helps at 10⁴, except batch sorting (C2) and parallel subtree builds (B2), which need thresholds. Cache effects are understated on this machine (260 MB L3), so the layout gains (C1, C2) will be larger on typical hardware with 16–64 MB of L3.</p></div>
+   <div><h3>Bit-identical results</h3><p>B1, B3, C2, C3, D1, D2, E1, E2 and E3 keep query results identical, and B1 keeps trees bit-identical. B4 and A1 change fitted volumes or rounding slightly but never query results, because exactness depends only on containment and the unchanged narrow phase. E6 is the only change that could alter a borderline verdict, and it is listed last for that reason.</p></div>
+  </div>
+ </div>
+</section>
+
+<style>
+details{margin-top:14px;background:var(--panel);padding:10px 14px}
+summary{cursor:pointer;font-weight:700;min-height:28px}
+</style>
+<section class="band" id="method">
+ <div class="wrap">
+  <h2>How this was measured, and what to discount</h2>
+  <div class="two" style="margin-top:0">
+   <div>
+    <p><b>Machine.</b> 2-core Intel Xeon at 2.3 GHz, 7 GB RAM, 260 MB shared L3. GCC 13.3, <code>-O3 -DNDEBUG</code>, Eigen 3.4. Single thread unless stated otherwise. Profiles came from <code>perf record</code> with frame pointers.</p>
+    <p><b>Workloads.</b> Ellipsoids with uniform centers in [0, 1]<sup>d</sup>, random orientation, and semi-axes 0.4–1.6 × N<sup>−1/d</sup>, so each overlaps a constant number of others (3–4 for a point query, 13–34 for an ellipsoid query). Meshes are Kuhn triangulations of a jittered grid; points are uniform. A curved, slanted sheet in 3D tested a layout that should favour ellipsoid nodes. Queries come from the same distributions. N ranged over 10⁴–10⁶ in 1D, 2D and 3D, with batches of 2·10⁴–4·10⁵ queries.</p>
+   </div>
+   <div>
+    <p><b>Prototypes.</b> Each one reuses the library's own tree (same topology and boxes) and reimplements one inner piece. Each was checked to give the same answers (same hits, same trees, same distances to 3·10⁻¹³, same fitted radii to 10⁻⁹), except the k-NN prototype, which ignores padding and was only timed. Gains labelled <i>est.</i> come from counts of node and leaf tests times measured per-call costs.</p>
+    <p><b>Discount.</b> Run-to-run noise is about ±10%; the same point-location benchmark measured 1.3 and 0.96 µs per query in two runs. Thread scaling beyond 2 cores is extrapolated. The 260 MB L3 hides most cache effects that 10⁶-object trees would show on a desktop, so memory-layout gains are probably understated. Nothing ran beyond 4·10⁶ objects.</p>
+   </div>
+  </div>
+  <details><summary>Raw scaling data (single thread, µs per query unless noted)</summary><div class="scroll"><table id="rawtab"><thead><tr><th>d</th><th>Workload</th><th class="n">N = 10⁴</th><th class="n">10⁵</th><th class="n">10⁶</th></tr></thead><tbody></tbody></table></div></details>
+  <details><summary>Search counts per query (3D unless noted)</summary><div class="scroll"><table>
+   <thead><tr><th>Query</th><th class="n">N</th><th class="n">Node tests</th><th class="n">Leaf tests</th><th class="n">Hits</th></tr></thead>
+   <tbody>
+    <tr><td>Point in mesh (2D)</td><td class="n">10⁶</td><td class="n">53.7</td><td class="n">2.29</td><td class="n">1.00</td></tr>
+    <tr><td>Point in mesh</td><td class="n">10⁶</td><td class="n">117.6</td><td class="n">8.18</td><td class="n">1.00</td></tr>
+    <tr><td>Point in ellipsoids</td><td class="n">10⁶</td><td class="n">125.0</td><td class="n">9.02</td><td class="n">4.14</td></tr>
+    <tr><td>Ellipsoid range, AABB nodes</td><td class="n">10⁵</td><td class="n">311.2</td><td class="n">61.4</td><td class="n">33.1</td></tr>
+    <tr><td>Ellipsoid range, Ball nodes</td><td class="n">10⁵</td><td class="n">250.3</td><td class="n">51.1</td><td class="n">33.1</td></tr>
+    <tr><td>Ellipsoid range, Ellipsoid nodes</td><td class="n">10⁵</td><td class="n">228.6</td><td class="n">45.8</td><td class="n">33.1</td></tr>
+    <tr><td>Closest object, mesh (distance 0)</td><td class="n">10⁵</td><td class="n">100.3</td><td class="n">8.11</td><td class="n">—</td></tr>
+    <tr><td>10-NN, points</td><td class="n">10⁵</td><td class="n">117.7</td><td class="n">10.0</td><td class="n">—</td></tr>
+   </tbody></table></div></details>
+  <p class="small muted" style="margin-top:16px">The benchmark harness and prototypes are in the session workspace (<code>bench.cpp</code>, <code>proto_*.cpp</code>, <code>hierfit.cpp</code>, <code>topo.cpp</code>), not yet in the repository; they can go in under <code>dev/perf/</code> if you want them kept.</p>
+ </div>
+</section>
+
+<script>
+{
+const S=[
+ {n:"Box overlap test, 3D",b:"24.2 → 1.9 ns",x:12.7,k:"m",id:"A1"},
+ {n:"Point in ellipsoid, 3D",b:"39.5 → 15.6 ns",x:2.5,k:"m",id:"A1"},
+ {n:"Ellipsoid–ellipsoid overlap, 3D",b:"1201 → 389 ns",x:3.1,k:"m",id:"A1 C4"},
+ {n:"GJK distance, two ellipsoids, 3D",b:"13.2 → 3.7 µs",x:3.5,k:"m",id:"E4"},
+ {n:"Tree topology, 10⁶ objects",b:"1.56 → 0.49 s",x:3.2,k:"m",id:"B1"},
+ {n:"Ball-node fit, 10⁶ ellipsoids, 3D",b:"≈71 → 34 s",x:2.1,k:"m",id:"B3"},
+ {n:"Point location, 10⁶-cell 3D mesh",b:"4.13 → 0.91 µs",x:4.5,k:"m",id:"A1 C1 C2"},
+ {n:"10 nearest neighbours, 10⁶ points, 2D",b:"17.4 → 3.9 µs",x:4.5,k:"m",id:"A1 E1"},
+ {n:"Closest point on a 3D mesh, inside",b:"34.6 → 2.9 µs",x:12,k:"p",id:"E2"},
+ {n:"Self closest pair, 10⁶ overlapping, 2D",b:"61 → 7.3 s",x:8.4,k:"p",id:"D2"},
+ {n:"Ellipsoid-tree range query, 3D",b:"243 → ~125 µs",x:1.9,k:"e",id:"C3"}];
+const L=Math.log(16);
+document.getElementById("bars").innerHTML=S.map(r=>`<div class="bar"><div class="lab">${r.n}<small>${r.b} · ${r.id}</small></div><div class="track"><i class="${r.k==="p"?"proxy":r.k==="e"?"est":""}" style="width:${(100*Math.log(r.x)/L).toFixed(1)}%"></i></div><div class="x">${r.x}×</div></div>`).join("");
+document.querySelector("#baraxis>div:nth-child(2)").innerHTML=[1,2,4,8,16].map(v=>`<span style="left:${(100*Math.log(v)/L).toFixed(1)}%">${v}×</span>`).join("");
+
+const SUM=[
+ ["A1","Compile-time dimension for d ≤ 3","all kernels, traversal","2.5–13× kernels","L","templates, compile time, binary size"],
+ ["A2","Leaf data in flat arrays","leaf tests, memory","~2× memory","M","object(i) returns a reference"],
+ ["B1","nth_element partition","topology build","2.8–3.2×","S","none"],
+ ["B2","Contiguous keys, parallel subtrees","topology build","1.5–2× + cores","M","temporary memory"],
+ ["B3","Hierarchical farthest-point oracle","Ball / Ellipsoid fits","1.7–2.2×","M","bottom-up fit order"],
+ ["B4","Cheaper oracles, closed-form leaves, warm starts","Ball / Ellipsoid fits","2–4× more","M","fitted volumes change slightly"],
+ ["B5","1D fits are the node interval","1D builds","~20×","S","none"],
+ ["B6","Revisit default fit settings","default builds","up to 20× build","S","judgment call"],
+ ["C1","Depth-first layout, leaf buckets","traversal, memory","1.2–1.9× + 4–8× memory","L","heap-index arithmetic everywhere"],
+ ["C2","Morton-ordered batches","batch queries","2.0–3.1×","S","O(M) memory, threshold"],
+ ["C3","Cheap screens at ellipsoid nodes","Ellipsoid-tree queries","~2×","S","a few more leaf tests"],
+ ["C4","Newton on K(s), closed-form eigen","ellipsoid overlap","2.6–3.1× (+1.5–2×)","M","robust fallback needed"],
+ ["C5","CSR batch output","Python batches","~1 µs/query","S","extra API"],
+ ["D1","Parallel dual-tree descent","pair queries","× cores","M","pair order changes"],
+ ["D2","Tie-aware pruning at distance 0","closest pair with overlaps","8–100×","S","one int per node"],
+ ["E1","Allocation-free bounds and ranking","closest / k-NN","3–6×","M","part of A1"],
+ ["E2","Intersection test first","distance 0 queries","6.5–12×","S","none"],
+ ["E3","Threshold-bounded leaf solves","closest over ellipsoids, simplices","1.3–2×","S","GJK gains a stop argument"],
+ ["E4","Lean GJK","GJK","3.5–3.8× (+~2×)","M","degenerate-case care"],
+ ["E5","Voronoi-region simplex projection","closest point in simplex","5–10×","M","dimension-specific code"],
+ ["E6","Skip agreement kernel when gap > 0","ellipsoid distances","1.1–1.2×","S","needs a proof"],
+ ["F1","Python array constructors","Python builds","1.3 s per 10⁶","S","small API"],
+ ["F2","Not now: -march=native, SIMD","—","none measured","—","revisit after A1, C1"]];
+const meas=new Set(["A1","B1","B3","B6","C1","C2","C3","C4","D2","E1","E2","E4","F1","F2"]);
+document.getElementById("sumrows").innerHTML=SUM.map(r=>`<tr><td data-l="ID">${r[0]}</td><td data-l="Change">${r[1]}</td><td data-l="Targets">${r[2]}</td><td data-l="Gain"><span class="nw">${r[3]}</span> <span class="tag${meas.has(r[0])?" m":""}">${meas.has(r[0])?"measured":"est."}</span></td><td data-l="Effort">${r[4]}</td><td data-l="Main cost">${r[5]}</td></tr>`).join("");
+const PH=[["AABB&lt;Point&gt;",0.118,0.100,0],["AABB&lt;Ellipsoid&gt;",0.200,0.101,0],["AABB&lt;Simplex&gt;",0.189,0.100,0],["Ball&lt;Point&gt;",0.323,0.101,0.208],["Ball&lt;Ellipsoid&gt;",6.245,0.114,6.035],["Ball&lt;Simplex&gt;",0.548,0.103,0.357],["Ellipsoid&lt;Point&gt;",1.477,0.100,1.363],["Ellipsoid&lt;Ellipsoid&gt;",14.790,0.104,14.594],["Ellipsoid&lt;Simplex&gt;",4.198,0.103,3.999]];
+document.getElementById("phaserows").innerHTML=PH.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1].toFixed(2)}</td><td class="n">${r[2].toFixed(2)}</td><td class="n">${r[3]?r[3].toFixed(2):"—"}</td><td class="n">${(r[1]-r[2]-r[3]).toFixed(2)}</td></tr>`).join("");
+const KN=[["Box overlap (node screen)",22.4],["Point in ellipsoid",35.8],["Point in simplex",33.5],["Ball–ellipsoid overlap",57.8],["Box–ellipsoid overlap",94.5],["Ellipsoid–ellipsoid overlap, far pairs",208.8],["Ellipsoid–ellipsoid overlap, near pairs",1226.9],["Eigendecomposition, not precomputed",534.5],["Closest point, point–ellipsoid",589.2],["Closest point, point–simplex",1833.4],["Closest points, simplex–simplex (GJK)",1285.5],["Closest points, ellipsoid–simplex (GJK)",10688.1],["Closest points, ellipsoid–ellipsoid (GJK)",13864.2],["… with Newton polish",17685.4]];
+document.getElementById("kernrows").innerHTML=KN.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1].toLocaleString("en-US",{maximumFractionDigits:1})}</td></tr>`).join("");
+const TH=[["Build AABB&lt;Point&gt;, 10⁶","2.11 s","2.31 s"],["Build AABB&lt;Ellipsoid&gt;, 10⁶","2.96 s","2.63 s"],["Build Ball&lt;Ellipsoid&gt;, 10⁵","5.55 s","2.87 s"],["Build Ellipsoid&lt;Ellipsoid&gt;, 10⁵","14.2 s","7.44 s"],["Point location batch, 10⁶ mesh","5.77 µs","2.60 µs"],["Closest batch, 3·10⁵ ellipsoids","29.5 µs","14.4 µs"],["Self pairs, 3·10⁵ ellipsoids","9.86 s","10.5 s"]];
+document.getElementById("thrrows").innerHTML=TH.map(r=>{const a=parseFloat(r[1]),b=parseFloat(r[2]);return `<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n">${r[2]}</td><td class="n">${(a/b).toFixed(2)}×</td></tr>`}).join("");
+const FR=[["AABB tree","0.22 s",124.6],["Ball, 20 iterations (default)","5.62 s",115.2],["Ball, 0 iterations","1.53 s",125.0],["Ball, from children","0.29 s",134.1],["Ellipsoid, 20 iterations (default)","14.5 s",243.1],["Ellipsoid, 0 iterations","3.18 s",268.2],["Ellipsoid, from children","6.23 s",255.4]];
+document.getElementById("fitrows").innerHTML=FR.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n">${r[2].toFixed(0)}</td></tr>`).join("");
+
+// layout diagram cells
+{const g=document.getElementById("cells");let h="";const heap=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14],path=[0,2,5,12];const dfs=[0,1,3,4,2,5,6];
+ for(let i=0;i<15;i++){const on=path.includes(i);h+=`<rect x="${i*27}" y="24" width="24" height="24" style="fill:${on?"var(--brick)":"var(--soft)"};stroke:var(--rule)"/>`;}
+ const pd=[0,4,5];for(let i=0;i<7;i++){const on=pd.includes(i);h+=`<rect x="${i*27}" y="88" width="24" height="24" style="fill:${on?"var(--brick)":"var(--soft)"};stroke:var(--rule)"/>`;}
+ h+=`<text x="${7*27+6}" y="105" style="fill:var(--muted);stroke:none;font-size:12px">7 nodes, 8 objects per leaf</text>`;
+ g.innerHTML=h;}
+
+// scaling charts
+const NS=[1e4,1e5,1e6];
+const Q={2:[["Point location, mesh",[0.761,1.339,2.311]],["Point in ellipsoids",[1.149,2.276,3.561]],["Ellipsoid range",[21.07,28.77,30.18]],["Closest, ellipsoids",[7.94,9.85,13.48]],["Closest, mesh",[7.28,8.68,11.74]],["Farthest, balls",[1.873,2.353,2.693]],["Self pairs",[6.70,7.05,7.29]],["Self closest pair",[62.7,61.9,61.1]]],
+ 3:[["Point location, mesh",[1.637,2.934,6.274]],["Point in ellipsoids",[2.150,4.693,8.087]],["Ellipsoid range",[85.76,119.54,147.80]],["Closest, ellipsoids",[18.55,26.54,31.93]],["Closest, mesh",[28.44,34.56,40.02]],["Farthest, balls",[5.29,5.90,5.03]],["Self pairs",[28.4,31.7,33.3]],["Self closest pair",[722,781,null]]]};
+const B={2:[["AABB<Simplex>",[1.21,1.48,1.92]],["AABB<Ellipsoid>",[1.07,1.66,2.69]],["Ball<Ellipsoid>",[29.4,40.7,50.5]],["Ellipsoid<Ellipsoid>",[66.4,81.7,null]]],
+ 3:[["AABB<Simplex>",[1.49,1.83,2.43]],["AABB<Ellipsoid>",[1.44,2.05,3.48]],["Ball<Ellipsoid>",[43.5,61.5,74.0]],["Ellipsoid<Ellipsoid>",[122.9,147.4,null]]]};
+let dim=3;
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+function plot(svg,series,lo,hi,hl){
+ const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+ const narrow=W<520,m={l:46,r:narrow?12:160,t:16,b:30};
+ const x=n=>m.l+(Math.log10(n)-4)/2*(W-m.l-m.r),y=v=>m.t+(Math.log10(hi)-Math.log10(v))/(Math.log10(hi)-Math.log10(lo))*(H-m.t-m.b);
+ let s="";
+ for(let e=Math.ceil(Math.log10(lo));e<=Math.floor(Math.log10(hi));e++){const v=10**e,yy=y(v);s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${yy}" y2="${yy}" style="stroke:var(--rule)"/><text x="${m.l-6}" y="${yy+4}" text-anchor="end">${v>=1?v:v}</text>`;}
+ NS.forEach(n=>{s+=`<text x="${x(n)}" y="${H-8}" text-anchor="middle">${["10⁴","10⁵","10⁶"][Math.log10(n)-4]}</text>`;});
+ const ends=[];
+ series.forEach((sr,i)=>{const pts=sr[1].map((v,j)=>v==null?null:[x(NS[j]),y(v)]).filter(Boolean);const on=hl.includes(sr[0]);const c=on?"var(--brick)":"var(--muted)";
+  s+=`<polyline points="${pts.map(p=>p.join(",")).join(" ")}" style="fill:none;stroke:${c};stroke-width:${on?2.6:1.4}"/>`+pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="${on?3.5:2.5}" style="fill:${c}"/>`).join("");
+  ends.push({y:pts[pts.length-1][1],x:pts[pts.length-1][0],t:sr[0],on});});
+ if(!narrow){ends.sort((a,b)=>a.y-b.y);for(let i=1;i<ends.length;i++)if(ends[i].y<ends[i-1].y+15)ends[i].y=ends[i-1].y+15;
+  ends.forEach(e=>{s+=`<text x="${W-m.r+8}" y="${e.y+4}" style="fill:${e.on?"var(--brick)":"var(--ink)"};font-weight:${e.on?700:400}">${esc(e.t)}</text>`;});}
+ svg.innerHTML=s;
+ const leg=svg.parentElement.nextElementSibling;
+ leg.innerHTML=narrow?series.map(sr=>`<span style="color:${hl.includes(sr[0])?"var(--brick)":"var(--ink)"}">${hl.includes(sr[0])?"■":"□"} ${esc(sr[0])}</span>`).join(" · "):"";
+}
+const qs=document.getElementById("qsvg"),bs=document.getElementById("bsvg");
+function draw(){
+ plot(qs,Q[dim],0.5,1000,["Self closest pair","Point location, mesh"]);
+ plot(bs,B[dim],0.8,200,["Ball<Ellipsoid>","Ellipsoid<Ellipsoid>"]);
+ document.getElementById("d2").setAttribute("aria-pressed",dim===2);document.getElementById("d3").setAttribute("aria-pressed",dim===3);
+}
+const ro=new ResizeObserver(draw);ro.observe(qs);ro.observe(bs);
+document.getElementById("d2").addEventListener("click",()=>{dim=2;draw();});
+document.getElementById("d3").addEventListener("click",()=>{dim=3;draw();});
+
+// raw table
+const RAW=[];[2,3].forEach(d=>{Q[d].forEach(r=>RAW.push([d+"D",r[0],...r[1]]));B[d].forEach(r=>RAW.push([d+"D","Build "+r[0]+" (µs/object)",...r[1]]));});
+document.querySelector("#rawtab tbody").innerHTML=RAW.map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td>${r.slice(2).map(v=>`<td class="n">${v==null?"—":v}</td>`).join("")}</tr>`).join("");
+}
+</script>
+</body>
+</html>
