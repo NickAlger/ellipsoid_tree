@@ -796,6 +796,18 @@ inline void VolumeFamily<Ball>::fit( BVH<Ball>& T, const Leaves& leaves )
     Store& st = T.volume_store();
     const BuildOptions& opts = T.options();
 
+    // In 1D every ball is an interval, so the (padded) node box is the
+    // smallest enclosing ball: no fitting needed.
+    if ( T.dim() == 1 )
+    {
+        for ( int b = 0; b < nn; ++b )
+        {
+            st.center(0, b) = 0.5 * (T.node_lo(b)(0) + T.node_hi(b)(0));
+            st.radius(b)    = 0.5 * (T.node_hi(b)(0) - T.node_lo(b)(0));
+        }
+        return;
+    }
+
     auto fit_node = [&]( int b )
     {
         const std::pair<int, int> range = T.leaf_range(b);
@@ -1077,6 +1089,23 @@ inline void VolumeFamily<Ellipsoid>::fit( BVH<Ellipsoid>& T, const Leaves& leave
     Store& st = T.volume_store();
     const BuildOptions& opts = T.options();
     const int d = T.dim();
+
+    // In 1D every ellipsoid is an interval, so the (padded) node box is the
+    // minimum-volume enclosing ellipsoid: no fitting needed.
+    if ( d == 1 )
+    {
+        for ( int b = 0; b < nn; ++b )
+        {
+            const double lo = T.node_lo(b)(0), hi = T.node_hi(b)(0);
+            const double half = 0.5 * (hi - lo);
+            double floor = std::numeric_limits<double>::epsilon() * (std::abs(0.5 * (lo + hi)) + half);
+            floor = (floor > 0.0) ? floor * floor : 1e-300;
+            st.center(0, b) = 0.5 * (lo + hi);
+            st.Q(0, b)      = 1.0;
+            st.lambda(0, b) = std::max(half * half, floor);
+        }
+        return;
+    }
 
     auto fit_node = [&]( int b )
     {
