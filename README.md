@@ -13,13 +13,15 @@ only dependency.
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 <p align="center">
-<img src="docs/img/batch_picking__batches.svg" width="640">
+<img src="docs/img/ellipsoid_tree_queries__tree_queries.svg" width="640">
 </p>
 
-*A family of anisotropic ellipsoids partitioned into batches of mutually
-non-overlapping members ([example](docs/examples/batch_picking.md)). The figures throughout
-are 2D because the built-in visualization is 2D; the library itself is
-dimension-generic.*
+*An `EllipsoidTree` over a family of anisotropic ellipsoids: the top three
+levels of node ellipsoids, each close to the minimum-volume ellipsoid
+containing its leaves, and the ellipsoids (vermillion) hit by a point, a box
+and an ellipsoid query (blue) ([example](docs/examples/ellipsoid_tree_queries.md)).
+The figures throughout are 2D because the built-in visualization is 2D; the
+library itself is dimension-generic.*
 
 ## The design in one idea
 
