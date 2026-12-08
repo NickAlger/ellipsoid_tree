@@ -64,18 +64,20 @@ struct ClosestPointResult
     double          lower_bound;      ///< Certified lower bound on the minimum (equal to distance_squared for exact solves).
 };
 
-/// Closest point to p in the solid simplex conv(V), in the metric
-/// ||y||_M^2 = y^T M y with M symmetric positive definite.
-///
-/// Exact up to roundoff: enumerates all faces (vertex subsets), M-projects p
-/// onto each face's affine hull, and returns the best projection that lands
-/// inside its face. The minimizer lies in the relative interior of some face,
-/// where the projection onto that face's hull is both feasible and optimal, so
-/// the scan always finds it; affinely-degenerate vertex configurations are
-/// covered by their nondegenerate subsets. Cost is O(2^K) small solves for K
-/// vertices — intended for K <= ~10.
+namespace detail {
+
+// Face-enumeration fallback for closest_point_in_simplex (below), in the metric
+// ||y||_M^2 = y^T M y with M symmetric positive definite.
+//
+// Exact up to roundoff: enumerates all faces (vertex subsets), M-projects p
+// onto each face's affine hull, and returns the best projection that lands
+// inside its face. The minimizer lies in the relative interior of some face,
+// where the projection onto that face's hull is both feasible and optimal, so
+// the scan always finds it; affinely-degenerate vertex configurations are
+// covered by their nondegenerate subsets. Cost is O(2^K) small solves for K
+// vertices — intended for K <= ~10.
 inline ClosestPointResult
-closest_point_in_simplex( const Eigen::Ref<const Eigen::VectorXd>& p,
+closest_point_in_simplex_enumerate( const Eigen::Ref<const Eigen::VectorXd>& p,
                           const Eigen::Ref<const Eigen::MatrixXd>& V,
                           const Eigen::Ref<const Eigen::MatrixXd>& M )
 {
@@ -170,6 +172,198 @@ closest_point_in_simplex( const Eigen::Ref<const Eigen::VectorXd>& p,
     Eigen::VectorXd y = point - p;
     const double dsq = y.dot(M * y);
     return ClosestPointResult{point, dsq, dsq};
+}
+
+} // end namespace detail
+
+namespace detail {
+
+// Wolfe's minimum-norm point over conv of the K centered vertices, given only
+// their Gram matrix Gc. Returns false if it does not settle (caller falls back).
+inline bool min_norm_point_gram( const Eigen::MatrixXd& Gc, std::vector<int>& S, Eigen::VectorXd& lam )
+{
+    const int K = static_cast<int>(Gc.rows());
+    double gmax = 0.0;
+    int    j0   = 0;
+    for ( int j = 0; j < K; ++j )
+    {
+        gmax = std::max(gmax, Gc(j, j));
+        if ( Gc(j, j) < Gc(j0, j0) )
+        {
+            j0 = j;
+        }
+    }
+    S.assign(1, j0);
+    lam = Eigen::VectorXd::Ones(1);
+    if ( !(gmax > 0.0) )
+    {
+        return true; // all vertices at p
+    }
+    const double eps = 1e-14 * gmax;
+    Eigen::VectorXd g(K), alpha, lam2;
+    Eigen::MatrixXd H;
+    Eigen::VectorXd rhs;
+    for ( int major = 0; major < 4 * K + 8; ++major )
+    {
+        // g_j = <x, v_j> with x = sum lam_i v_{S_i}; xx = <x, x>.
+        for ( int j = 0; j < K; ++j )
+        {
+            double acc = 0.0;
+            for ( int i = 0; i < static_cast<int>(S.size()); ++i )
+            {
+                acc += Gc(j, S[i]) * lam(i);
+            }
+            g(j) = acc;
+        }
+        double xx = 0.0;
+        for ( int i = 0; i < static_cast<int>(S.size()); ++i )
+        {
+            xx += lam(i) * g(S[i]);
+        }
+        int jmin = 0;
+        for ( int j = 1; j < K; ++j )
+        {
+            if ( g(j) < g(jmin) )
+            {
+                jmin = j;
+            }
+        }
+        if ( xx - g(jmin) <= eps || std::find(S.begin(), S.end(), jmin) != S.end() )
+        {
+            return true; // optimal (Wolfe's criterion), or no improving vertex left
+        }
+        S.push_back(jmin);
+        lam2 = Eigen::VectorXd::Zero(static_cast<int>(S.size()));
+        lam2.head(lam.size()) = lam;
+        lam = lam2;
+        for ( int minor = 0; minor < K + 2; ++minor )
+        {
+            // Affine minimizer over S: base S[0], edges to S[1..m].
+            const int m = static_cast<int>(S.size()) - 1;
+            alpha.resize(m + 1);
+            if ( m == 0 )
+            {
+                alpha(0) = 1.0;
+            }
+            else
+            {
+                const int b0 = S[0];
+                H.resize(m, m);
+                rhs.resize(m);
+                for ( int a = 0; a < m; ++a )
+                {
+                    const int ja = S[a + 1];
+                    rhs(a) = Gc(b0, b0) - Gc(ja, b0);
+                    for ( int c = 0; c < m; ++c )
+                    {
+                        const int jc = S[c + 1];
+                        H(a, c) = Gc(ja, jc) - Gc(ja, b0) - Gc(b0, jc) + Gc(b0, b0);
+                    }
+                }
+                const Eigen::VectorXd beta = H.ldlt().solve(rhs);
+                alpha(0) = 1.0 - beta.sum();
+                alpha.tail(m) = beta;
+            }
+            if ( (alpha.array() > 0.0).all() )
+            {
+                lam = alpha;
+                break;
+            }
+            // Step from lam toward alpha until a weight reaches zero; drop it.
+            double theta = 1.0;
+            int    drop  = -1;
+            for ( int i = 0; i <= m; ++i )
+            {
+                if ( alpha(i) <= 0.0 )
+                {
+                    const double den = lam(i) - alpha(i);
+                    const double th  = (den > 0.0) ? lam(i) / den : 0.0;
+                    if ( drop < 0 || th < theta )
+                    {
+                        theta = th;
+                        drop  = i;
+                    }
+                }
+            }
+            lam += theta * (alpha - lam);
+            lam(drop) = 0.0;
+            std::vector<int> S2;
+            Eigen::VectorXd  l2(m + 1);
+            int keep = 0;
+            for ( int i = 0; i <= m; ++i )
+            {
+                if ( lam(i) > 0.0 )
+                {
+                    S2.push_back(S[i]);
+                    l2(keep++) = lam(i);
+                }
+            }
+            if ( keep == 0 )
+            {
+                return false;
+            }
+            S = S2;
+            lam = l2.head(keep) / l2.head(keep).sum();
+            if ( minor == K + 1 )
+            {
+                return false;
+            }
+        }
+    }
+    return false;
+}
+
+inline ClosestPointResult closest_point_in_simplex_wolfe( const Eigen::Ref<const Eigen::VectorXd>& p,
+                                                          const Eigen::Ref<const Eigen::MatrixXd>& V,
+                                                          const Eigen::Ref<const Eigen::MatrixXd>& M,
+                                                          const Eigen::MatrixXd& Gc )
+{
+    std::vector<int> S;
+    Eigen::VectorXd  lam;
+    if ( !min_norm_point_gram(Gc, S, lam) )
+    {
+        return closest_point_in_simplex_enumerate(p, V, M);
+    }
+    Eigen::VectorXd point = Eigen::VectorXd::Zero(V.rows());
+    for ( int i = 0; i < static_cast<int>(S.size()); ++i )
+    {
+        point += lam(i) * V.col(S[i]);
+    }
+    // Distance from the reconstructed point (accurate near zero; see the fallback).
+    const Eigen::VectorXd y = point - p;
+    const double dsq = y.dot(M * y);
+    return ClosestPointResult{point, dsq, dsq};
+}
+
+} // end namespace detail
+
+/// Closest point to p in the solid simplex conv(V), in the metric
+/// ||y||_M^2 = y^T M y with M symmetric positive definite.
+///
+/// Wolfe's minimum-norm-point algorithm on the vertices centered at p,
+/// carried out entirely on the centered Gram matrix Gc = (V - p)^T M (V - p):
+/// a vertex is added while it improves the point, and minor cycles drop
+/// vertices until the affine minimizer of the active face has positive
+/// weights. It terminates in finitely many steps at the exact minimizer (up
+/// to roundoff), typically in a few small solves instead of the 2^K of face
+/// enumeration. If it ever fails to settle, face enumeration takes over.
+inline ClosestPointResult
+closest_point_in_simplex( const Eigen::Ref<const Eigen::VectorXd>& p,
+                          const Eigen::Ref<const Eigen::MatrixXd>& V,
+                          const Eigen::Ref<const Eigen::MatrixXd>& M )
+{
+    const int K = static_cast<int>(V.cols());
+    if ( K < 1 )
+    {
+        throw std::invalid_argument("ellipsoid_tree::closest_point_in_simplex: simplex has no vertices");
+    }
+    if ( K > 30 )
+    {
+        throw std::invalid_argument("ellipsoid_tree::closest_point_in_simplex: too many vertices (cost is 2^K)");
+    }
+    const Eigen::MatrixXd Vc = V.colwise() - p;
+    const Eigen::MatrixXd Gc = Vc.transpose() * (M * Vc); // (K, K), positive semidefinite
+    return detail::closest_point_in_simplex_wolfe(p, V, M, Gc);
 }
 
 /// Euclidean special case (M = I).

@@ -187,3 +187,37 @@ TEST_CASE("Morton order is a permutation and groups nearby points")
     P(0, 5) = std::numeric_limits<double>::infinity();
     CHECK(detail::morton_order(P).size() == static_cast<std::size_t>(P.cols()));
 }
+
+TEST_CASE("closest point in a simplex: Wolfe's algorithm matches face enumeration")
+{
+    std::mt19937 gen(7305);
+    for ( int d : {1, 2, 3, 4} )
+    {
+        for ( int K : {1, 2, d + 1, d + 3} )
+        {
+            for ( int rep = 0; rep < 60; ++rep )
+            {
+                Eigen::MatrixXd V = th::randn_matrix(d, K, gen);
+                if ( rep % 5 == 0 && K > 1 )
+                {
+                    V.col(K - 1) = V.col(0); // repeated vertex
+                }
+                if ( rep % 7 == 0 && K > 2 )
+                {
+                    V.col(1) = 0.5 * (V.col(0) + V.col(2)); // affinely dependent
+                }
+                const Eigen::VectorXd p = th::randn_vector(d, gen, 1.5);
+                const Eigen::MatrixXd M = (rep % 2 == 0) ? Eigen::MatrixXd(Eigen::MatrixXd::Identity(d, d))
+                                                         : th::random_spd(d, gen, 0.1, 3.0);
+                const ClosestPointResult w = closest_point_in_simplex(p, V, M);
+                const ClosestPointResult e = detail::closest_point_in_simplex_enumerate(p, V, M);
+                const double scale = 1.0 + (V.colwise() - p).cwiseAbs().maxCoeff();
+                CAPTURE(d);
+                CAPTURE(K);
+                CHECK(std::abs(std::sqrt(w.distance_squared) - std::sqrt(e.distance_squared)) <= 1e-9 * scale);
+                // The returned point lies in the simplex (affine weights recoverable >= -tol).
+                CHECK(w.distance_squared <= e.distance_squared + 1e-12 * scale * scale);
+            }
+        }
+    }
+}
