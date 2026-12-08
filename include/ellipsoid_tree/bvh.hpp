@@ -168,6 +168,13 @@ inline Eigen::VectorXd ref_center( const BallRef& B )      { return B.c; }
 inline Eigen::VectorXd ref_center( const EllipsoidRef& E ) { return E.mu; }
 inline Eigen::VectorXd ref_center( const SimplexRef& S )   { return S.V.rowwise().mean(); }
 
+// The same centers written into caller storage (no allocation).
+inline void ref_center_into( const PointRef& P, Eigen::Ref<Eigen::VectorXd> c )     { c = P.x; }
+inline void ref_center_into( const AABBRef& B, Eigen::Ref<Eigen::VectorXd> c )      { c = 0.5 * (B.lo + B.hi); }
+inline void ref_center_into( const BallRef& B, Eigen::Ref<Eigen::VectorXd> c )      { c = B.c; }
+inline void ref_center_into( const EllipsoidRef& E, Eigen::Ref<Eigen::VectorXd> c ) { c = E.mu; }
+inline void ref_center_into( const SimplexRef& S, Eigen::Ref<Eigen::VectorXd> c )   { c = S.V.rowwise().mean(); }
+
 // Leaves adapter over boxes given as matrix columns (for BVH built from raw boxes).
 struct BoxColumnsLeaves
 {
@@ -346,6 +353,9 @@ public:
     int  right_child( int node ) const    { return 2 * node + 2; }
     /// External object index stored at a leaf node (-1 for internal nodes).
     int  external_index( int node ) const { return i2e_(node); }
+    /// Smallest external index of the leaves under a node (lets searches that
+    /// break ties by index prune subtrees that cannot win a tie).
+    int  min_external_index( int node ) const { return min_ext_(node); }
     /// External indices of the leaves under node, as a contiguous range of permutation().
     std::pair<int, int> leaf_range( int node ) const { return std::make_pair(start_(node), stop_(node)); }
     /// Leaf order: permutation()[k] is the external index of the k-th leaf in tree order.
@@ -475,6 +485,12 @@ private:
             start_(next) = s0;  stop_(next) = mid;  ++next;
             start_(next) = mid; stop_(next) = s1;   ++next;
         }
+        min_ext_.resize(num_nodes_);
+        for ( int node = num_nodes_ - 1; node >= 0; --node )
+        {
+            min_ext_(node) = (i2e_(node) >= 0) ? i2e_(node)
+                                                : std::min(min_ext_(2 * node + 1), min_ext_(2 * node + 2));
+        }
     }
 
     int              dim_        = 0;
@@ -484,6 +500,7 @@ private:
     Eigen::MatrixXd  lo_;      // (dim, num_nodes), padded
     Eigen::MatrixXd  hi_;      // (dim, num_nodes), padded
     Eigen::VectorXi  i2e_;     // leaf node -> external object index; -1 for internal
+    Eigen::VectorXi  min_ext_; // node -> smallest external index under it
     Eigen::VectorXi  start_;   // node -> first position in perm_
     Eigen::VectorXi  stop_;    // node -> one past the last position in perm_
     std::vector<int> perm_;    // tree-order position -> external index

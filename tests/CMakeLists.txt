@@ -34,7 +34,8 @@ add_executable(ellipsoid_tree_tests
     test_simplex_mesh.cpp
     test_lp_cells.cpp
     test_plot2d.cpp
-    test_plot2d_png.cpp)
+    test_plot2d_png.cpp
+    test_fast_paths.cpp)
 target_link_libraries(ellipsoid_tree_tests PRIVATE ellipsoid_tree::ellipsoid_tree)
 target_include_directories(ellipsoid_tree_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty)
 target_compile_options(ellipsoid_tree_tests PRIVATE

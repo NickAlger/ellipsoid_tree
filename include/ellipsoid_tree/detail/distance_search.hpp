@@ -7,7 +7,9 @@
 // its bound exceeds (strictly) the k-th best distance found, so a leaf that
 // could tie is always evaluated and ties go to the smaller index. Farthest is
 // the mirror image with certified upper bounds. Leaves are ranked by the
-// pairwise routine without the Newton polish; the winners are then polished.
+// pairwise routine without the Newton polish (rank_closest: intersection
+// kernel first, no witness points); the winners are then evaluated with the
+// caller's options.
 // The result therefore equals a brute-force loop that ranks every leaf the
 // same way.
 #pragma once
@@ -17,6 +19,7 @@
 #include <limits>
 #include <queue>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -56,25 +59,44 @@ inline double box_box_farthest( const VecRef& alo, const VecRef& ahi, const VecR
 
 // Certified lower bound on the closest distance between two convex views from
 // the direction between their centers: min_N u.y - max_Q u.x.
+// Small scratch vectors for the bounds below: on the stack up to kScratchDim,
+// so the per-node bounds of a search do not allocate in low dimension.
+inline constexpr int kScratchDim = 8;
+struct ScratchVec
+{
+    double                                      buf[kScratchDim];
+    std::vector<double>                         heap;
+    Eigen::Map<Eigen::VectorXd>                 v;
+    explicit ScratchVec( Eigen::Index d )
+        : v(d <= kScratchDim ? buf : (heap.resize(static_cast<size_t>(d)), heap.data()), d) {}
+};
+
 template <class QR, class NR>
 inline double center_separation_bound( const QR& q, const NR& n )
 {
-    Eigen::VectorXd u = ref_center(n) - ref_center(q);
-    const double un = u.norm();
+    const Eigen::Index d = ref_dim(n);
+    ScratchVec cq(d), u(d);
+    ref_center_into(n, u.v);
+    ref_center_into(q, cq.v);
+    u.v -= cq.v;
+    const double un = u.v.norm();
     if ( !(un > 0.0) )
     {
         return 0.0;
     }
-    u /= un;
-    return std::max(0.0, -support_value(n, Eigen::VectorXd(-u)) - support_value(q, u));
+    u.v /= un;
+    const double sq = support_value(q, u.v);
+    u.v = -u.v;
+    return std::max(0.0, -support_value(n, u.v) - sq);
 }
 
 template <class NR>
 inline double center_separation_bound( const HalfspaceRef& H, const NR& n )
 {
     const double nn = H.normal.norm();
-    const Eigen::VectorXd u = H.normal / nn;
-    return std::max(0.0, -support_value(n, Eigen::VectorXd(-u)) - H.offset / nn);
+    ScratchVec u(H.normal.size());
+    u.v = -H.normal / nn;
+    return std::max(0.0, -support_value(n, u.v) - H.offset / nn);
 }
 
 // Radius of a view about a center: an upper bound on max ||x - c|| over it.
@@ -97,7 +119,12 @@ inline double closest_node_bound( const Tree& T, int b, const DistanceFrame& f, 
 {
     const auto& H = T.bvh();
     double lb = box_box_distance(f.lo, f.hi, H.node_lo(b), H.node_hi(b));
-    lb = std::max(lb, H.with_node_volume(b, [&]( const auto& nr ) { return center_separation_bound(qr, nr); }));
+    // A point against a box node: the box distance is already (up to padding)
+    // the exact distance, and dominates the center-line bound.
+    if constexpr ( !(std::is_same<QR, PointRef>::value && std::is_same<typename Tree::volume_type, AABB>::value) )
+    {
+        lb = std::max(lb, H.with_node_volume(b, [&]( const auto& nr ) { return center_separation_bound(qr, nr); }));
+    }
     return lb;
 }
 
@@ -125,10 +152,37 @@ inline bool better( double da, int ia, double db, int ib )
 
 struct Ranked
 {
-    double         distance;
-    int            index;
-    DistanceResult result;
+    double distance;
+    int    index;
 };
+
+// Raw ranking value of one leaf (polish off); see rank_closest.
+template <bool Far, class QR, class LR>
+inline double rank_value( const QR& q, const LR& l, const DistanceOptions& raw )
+{
+    if constexpr ( Far )
+    {
+        return farthest(q, l, raw).distance;
+    }
+    else
+    {
+        return rank_closest(q, l, raw);
+    }
+}
+
+// Final result for a winner: the pairwise routine with the caller's options.
+template <bool Far, class QR, class LR>
+inline DistanceResult final_value( const QR& q, const LR& l, const DistanceOptions& opts )
+{
+    if constexpr ( Far )
+    {
+        return farthest(q, l, opts);
+    }
+    else
+    {
+        return closest(q, l, opts);
+    }
+}
 
 // The k best leaves for the query view qr (k >= 1), sorted best first, unpolished.
 template <bool Far, class Tree, class QR>
@@ -160,21 +214,30 @@ inline std::vector<Ranked> best_first( const Tree& T, const QR& qr, const Distan
             return closest_node_bound(T, b, f, qr);
         }
     };
-    // Prune strictly beyond the threshold, so potential ties are evaluated.
-    auto prunable = [&]( double bound )
+    // Prune strictly beyond the threshold, so potential ties are evaluated;
+    // at the threshold, prune when every leaf below has a larger index than
+    // the current k-th best (it could only tie, and ties go to the smaller index).
+    auto prunable = [&]( double bound, int min_index )
     {
         const double t = threshold();
-        return Far ? (bound < t) : (bound > t);
+        if ( Far ? (bound < t) : (bound > t) )
+        {
+            return true;
+        }
+        return bound == t && static_cast<int>(best.size()) >= k && min_index >= best.back().index;
     };
 
-    using Entry = std::pair<double, int>; // (key, node); the heap pops the smallest key
+    // (key, smallest index below, node): the heap pops the smallest key, and
+    // among equal keys the subtree with the smallest index (ties resolve early).
+    using Entry = std::tuple<double, int, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> heap;
     auto push = [&]( int b )
     {
         const double bound = node_bound(b);
-        if ( !prunable(bound) )
+        const int    mi    = H.min_external_index(b);
+        if ( !prunable(bound, mi) )
         {
-            heap.emplace(Far ? -bound : bound, b);
+            heap.emplace(Far ? -bound : bound, mi, b);
         }
     };
     push(0);
@@ -182,35 +245,24 @@ inline std::vector<Ranked> best_first( const Tree& T, const QR& qr, const Distan
     {
         const Entry top = heap.top();
         heap.pop();
-        const double bound = Far ? -top.first : top.first;
-        if ( prunable(bound) )
+        const double bound = Far ? -std::get<0>(top) : std::get<0>(top);
+        if ( prunable(bound, std::get<1>(top)) )
         {
-            break; // every remaining node is at least as far from winning
+            break; // later entries have larger keys, or equal keys and larger indices
         }
-        const int b = top.second;
+        const int b = std::get<2>(top);
         if ( H.is_leaf(b) )
         {
             const int e = H.external_index(b);
-            DistanceResult r = T.with_leaf_ref(e, [&]( const auto& lr )
-            {
-                if constexpr ( Far )
-                {
-                    return farthest(qr, lr, raw);
-                }
-                else
-                {
-                    return closest(qr, lr, raw);
-                }
-            });
-            const double dist = r.distance;
+            const double dist = T.with_leaf_ref(e, [&]( const auto& lr ) { return rank_value<Far>(qr, lr, raw); });
             if ( static_cast<int>(best.size()) < k || better<Far>(dist, e, best.back().distance, best.back().index) )
             {
-                Ranked item{dist, e, std::move(r)};
+                const Ranked item{dist, e};
                 auto pos = std::upper_bound(best.begin(), best.end(), item, []( const Ranked& x, const Ranked& y )
                 {
                     return better<Far>(x.distance, x.index, y.distance, y.index);
                 });
-                best.insert(pos, std::move(item));
+                best.insert(pos, item);
                 if ( static_cast<int>(best.size()) > k )
                 {
                     best.pop_back();
@@ -236,23 +288,9 @@ inline std::vector<ObjectDistance> nearest_objects( const Tree& T, const QR& qr,
     std::vector<Ranked> ranked = best_first<Far>(T, qr, f, k, raw);
     std::vector<ObjectDistance> out;
     out.reserve(ranked.size());
-    for ( Ranked& item : ranked )
+    for ( const Ranked& item : ranked )
     {
-        DistanceResult r = std::move(item.result);
-        if ( opts.polish )
-        {
-            r = T.with_leaf_ref(item.index, [&]( const auto& lr )
-            {
-                if constexpr ( Far )
-                {
-                    return farthest(qr, lr, opts);
-                }
-                else
-                {
-                    return closest(qr, lr, opts);
-                }
-            });
-        }
+        DistanceResult r = T.with_leaf_ref(item.index, [&]( const auto& lr ) { return final_value<Far>(qr, lr, opts); });
         out.push_back(ObjectDistance{item.index, r.distance, r.bound, std::move(r.a_point), std::move(r.b_point)});
     }
     return out;
@@ -324,31 +362,53 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
             return closest_pair_bound(A, a, B, b);
         }
     };
-    auto prunable = [&]( double bd ) { return Far ? (bd < out.distance) : (bd > out.distance); };
+    // Smallest (ia, ib) any leaf pair under (a, b) can have, in the ranking's
+    // pair order. Self pairs are ordered (min, max).
+    auto least_pair = [&]( int a, int b )
+    {
+        const int ma = HA.min_external_index(a);
+        const int mb = HB.min_external_index(b);
+        if ( Self )
+        {
+            return std::make_pair(std::min(ma, mb), std::max(ma, mb));
+        }
+        return std::make_pair(ma, mb);
+    };
+    // Prune strictly beyond the best distance; at a tie, prune when no pair
+    // below can have a smaller (ia, ib) than the best pair.
+    auto prunable = [&]( double bd, const std::pair<int, int>& lp )
+    {
+        if ( Far ? (bd < out.distance) : (bd > out.distance) )
+        {
+            return true;
+        }
+        return bd == out.distance && out.index_a >= 0 && lp >= std::make_pair(out.index_a, out.index_b);
+    };
 
-    using Entry = std::tuple<double, int, int>;
+    // (key, least pair, a, b): among equal keys the smallest pairs come first.
+    using Entry = std::tuple<double, int, int, int, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> heap;
     auto push = [&]( int a, int b )
     {
         const double bd = bound(a, b);
-        if ( !prunable(bd) )
+        const std::pair<int, int> lp = least_pair(a, b);
+        if ( !prunable(bd, lp) )
         {
-            heap.emplace(Far ? -bd : bd, a, b);
+            heap.emplace(Far ? -bd : bd, lp.first, lp.second, a, b);
         }
     };
     push(0, 0);
-    DistanceResult best_result;
     while ( !heap.empty() )
     {
         const Entry top = heap.top();
         heap.pop();
         const double bd = Far ? -std::get<0>(top) : std::get<0>(top);
-        if ( prunable(bd) )
+        if ( prunable(bd, std::make_pair(std::get<1>(top), std::get<2>(top))) )
         {
-            break;
+            break; // later entries have larger keys, or equal keys and larger pairs
         }
-        const int a = std::get<1>(top);
-        const int b = std::get<2>(top);
+        const int a = std::get<3>(top);
+        const int b = std::get<4>(top);
         const bool a_leaf = HA.is_leaf(a);
         const bool b_leaf = HB.is_leaf(b);
         if ( Self && a == b )
@@ -369,26 +429,15 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
             {
                 std::swap(ia, ib);
             }
-            DistanceResult r = A.with_leaf_ref(ia, [&]( const auto& ra )
+            const double dist = A.with_leaf_ref(ia, [&]( const auto& ra )
             {
-                return B.with_leaf_ref(ib, [&]( const auto& rb )
-                {
-                    if constexpr ( Far )
-                    {
-                        return farthest(ra, rb, raw);
-                    }
-                    else
-                    {
-                        return closest(ra, rb, raw);
-                    }
-                });
+                return B.with_leaf_ref(ib, [&]( const auto& rb ) { return rank_value<Far>(ra, rb, raw); });
             });
-            if ( out.index_a < 0 || better_pair<Far>(r.distance, ia, ib, out.distance, out.index_a, out.index_b) )
+            if ( out.index_a < 0 || better_pair<Far>(dist, ia, ib, out.distance, out.index_a, out.index_b) )
             {
                 out.index_a  = ia;
                 out.index_b  = ib;
-                out.distance = r.distance;
-                best_result  = std::move(r);
+                out.distance = dist;
             }
             continue;
         }
@@ -409,23 +458,10 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
     {
         return out;
     }
-    if ( opts.polish )
+    DistanceResult best_result = A.with_leaf_ref(out.index_a, [&]( const auto& ra )
     {
-        best_result = A.with_leaf_ref(out.index_a, [&]( const auto& ra )
-        {
-            return B.with_leaf_ref(out.index_b, [&]( const auto& rb )
-            {
-                if constexpr ( Far )
-                {
-                    return farthest(ra, rb, opts);
-                }
-                else
-                {
-                    return closest(ra, rb, opts);
-                }
-            });
-        });
-    }
+        return B.with_leaf_ref(out.index_b, [&]( const auto& rb ) { return final_value<Far>(ra, rb, opts); });
+    });
     out.distance = best_result.distance;
     out.bound    = best_result.bound;
     out.point_a  = std::move(best_result.a_point);

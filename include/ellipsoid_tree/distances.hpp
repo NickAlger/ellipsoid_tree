@@ -85,7 +85,53 @@ inline double support_value( const R& r, const Eigen::Ref<const Eigen::VectorXd>
     return u.dot(support_point(r, u));
 }
 
+// Allocation-free support values (max over the object of u . x); these are
+// evaluated for every node a distance search touches.
+inline double support_value( const PointRef& P, const Eigen::Ref<const Eigen::VectorXd>& u ) { return u.dot(P.x); }
+
+inline double support_value( const AABBRef& B, const Eigen::Ref<const Eigen::VectorXd>& u )
+{
+    double acc = 0.0;
+    for ( Eigen::Index k = 0; k < u.size(); ++k )
+    {
+        acc += (u(k) >= 0.0) ? u(k) * B.hi(k) : u(k) * B.lo(k);
+    }
+    return acc;
+}
+
+inline double support_value( const BallRef& B, const Eigen::Ref<const Eigen::VectorXd>& u )
+{
+    return u.dot(B.c) + B.r * u.norm();
+}
+
+inline double support_value( const EllipsoidRef& E, const Eigen::Ref<const Eigen::VectorXd>& u )
+{
+    double quad = 0.0;
+    for ( Eigen::Index k = 0; k < E.lambda.size(); ++k )
+    {
+        const double t = E.Q.col(k).dot(u);
+        quad += std::max(E.lambda(k), 0.0) * t * t;
+    }
+    return u.dot(E.mu) + std::sqrt(std::max(quad, 0.0));
+}
+
+inline double support_value( const SimplexRef& S, const Eigen::Ref<const Eigen::VectorXd>& u )
+{
+    double best = -std::numeric_limits<double>::infinity();
+    for ( Eigen::Index j = 0; j < S.V.cols(); ++j )
+    {
+        best = std::max(best, S.V.col(j).dot(u));
+    }
+    return best;
+}
+
+inline double support_value( const SegmentRef& S, const Eigen::Ref<const Eigen::VectorXd>& u )
+{
+    return std::max(u.dot(S.a), u.dot(S.b));
+}
+
 inline Eigen::VectorXd ref_center( const SegmentRef& S ) { return 0.5 * (S.a + S.b); }
+inline void ref_center_into( const SegmentRef& S, Eigen::Ref<Eigen::VectorXd> c ) { c = 0.5 * (S.a + S.b); }
 
 inline void ref_box( const SegmentRef& S, Eigen::Ref<Eigen::VectorXd> lo, Eigen::Ref<Eigen::VectorXd> hi )
 {
@@ -781,6 +827,30 @@ inline DistanceResult closest( const RA& A, const RB& B, const DistanceOptions& 
     r.bound = std::min(r.bound, r.distance);
     (void)exact;
     return r;
+}
+
+// Closest distance used to rank leaves in tree searches: the same value as
+// closest(A, B, raw).distance with raw.polish == false, computed more cheaply.
+// The intersection kernel runs first, so objects that meet cost one kernel
+// call (closest() runs the same kernel after its solve to agree with it).
+// The witness points are not formed; searches recompute them for winners.
+template <class RA, class RB>
+inline double rank_closest( const RA& A, const RB& B, const DistanceOptions& raw )
+{
+    if constexpr ( has_kernel<RA, RB>::value )
+    {
+        if ( kernel(A, B) )
+        {
+            return 0.0;
+        }
+        bool exact = true;
+        const double d = closest_unpolished(A, B, raw, exact).distance;
+        return (d > 0.0) ? d : std::numeric_limits<double>::denorm_min(); // disjoint by the exact kernel
+    }
+    else
+    {
+        return closest(A, B, raw).distance;
+    }
 }
 
 // ---- farthest points ----
