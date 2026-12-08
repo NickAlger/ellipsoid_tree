@@ -205,7 +205,10 @@ public:
         double best_dsq = std::numeric_limits<double>::infinity();
         for ( int ff : candidates )
         {
-            ClosestPointResult res = closest_point_in_simplex(p, face_tree_.object(ff).V);
+            ClosestPointResult res = face_tree_.with_leaf_ref(ff, [&]( const detail::SimplexRef& F )
+            {
+                return closest_point_in_simplex(p, F.V);
+            });
             if ( res.distance_squared < best_dsq )
             {
                 best_dsq   = res.distance_squared;

@@ -91,16 +91,39 @@ std::vector<T> random_objects( int d, int n, std::mt19937& gen, double scale = 1
 }
 
 // ---- brute-force checks ----
+//
+// The reference applies the intersection kernel to the tree's own view of
+// each object (with_leaf_ref). With precomputed eigendecompositions these are
+// exactly the views intersects() builds from the caller's objects, while
+// tree.object(i) is a reconstruction (equal up to rounding).
 
-// tree.collisions(q) must equal { i : intersects(q, tree.object(i)) } exactly,
-// and first_collision must return a member of that set (or -1).
+template <class Query, class Tree>
+bool meets_leaf( const Query& q, const Tree& tree, int ii )
+{
+    return detail::with_ref(q, 1.0, [&]( const auto& qr )
+    {
+        return tree.with_leaf_ref(ii, [&]( const auto& lr ) { return detail::kernel(qr, lr); });
+    });
+}
+
+template <class TreeA, class TreeB>
+bool leaves_meet( const TreeA& A, int ii, const TreeB& B, int jj )
+{
+    return A.with_leaf_ref(ii, [&]( const auto& ra )
+    {
+        return B.with_leaf_ref(jj, [&]( const auto& rb ) { return detail::kernel(ra, rb); });
+    });
+}
+
+// tree.collisions(q) must equal { i : the query meets leaf i } exactly, and
+// first_collision must return a member of that set (or -1).
 template <class Tree, class Query>
 void check_query( const Tree& tree, const Query& q )
 {
     std::vector<int> brute;
     for ( int ii = 0; ii < tree.size(); ++ii )
     {
-        if ( intersects(q, tree.object(ii)) )
+        if ( meets_leaf(q, tree, ii) )
         {
             brute.push_back(ii);
         }
@@ -125,7 +148,7 @@ void check_self_pairs( const Tree& tree )
     {
         for ( int jj = ii + 1; jj < tree.size(); ++jj )
         {
-            if ( intersects(tree.object(ii), tree.object(jj)) )
+            if ( leaves_meet(tree, ii, tree, jj) )
             {
                 brute.insert({ii, jj});
             }
@@ -144,7 +167,7 @@ void check_pairs( const TreeA& A, const TreeB& B )
     {
         for ( int jj = 0; jj < B.size(); ++jj )
         {
-            if ( intersects(A.object(ii), B.object(jj)) )
+            if ( leaves_meet(A, ii, B, jj) )
             {
                 brute.insert({ii, jj});
             }

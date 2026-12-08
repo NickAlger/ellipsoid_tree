@@ -58,18 +58,18 @@ inline void require_positive_tau( double tau, const char* who )
     }
 }
 
-/// Leaf storage per leaf type. Provides size(), dim(), object(i),
-/// with_leaf_ref(i, fn) (calls fn with the kernel view of leaf i), and
-/// prepare(opts) (validation, build-time scaling and precomputation).
+/// Leaf storage per leaf type. Provides size(), dim(), object(i) (a
+/// reconstructed copy), with_leaf_ref(i, fn) (calls fn with the kernel view of
+/// leaf i), prepare(opts) (validation, build-time scaling and precomputation)
+/// and set_order(perm) (layout after the topology is built).
 template <class Leaf> class LeafStore;
 
-// Leaf storage. Besides the objects themselves (object(i), objects()), each
-// store keeps the data its kernels read in flat arrays laid out in tree order
-// (set_order, called after the topology is built): one contiguous column per
-// leaf, so sibling leaves are adjacent in memory and a leaf test touches one
-// region instead of following pointers to separately allocated objects.
+// Each store keeps only the data its kernels read, in flat arrays laid out in
+// tree order: one contiguous column per leaf, so sibling leaves are adjacent
+// in memory. The input objects are copied in, used during the build, and
+// released by set_order; object(i) reconstructs a copy from the flat data.
 // pos_[e] is the column of external object e. Before set_order (during the
-// build) the views point into the objects.
+// build) the views point into the input copy.
 
 // Columns of a (rows, n) matrix permuted into tree order: out.col(k) = in.col(perm[k]).
 inline Eigen::MatrixXd tree_ordered( const Eigen::MatrixXd& in, const std::vector<int>& perm )
@@ -134,12 +134,22 @@ class LeafStore<AABB>
 {
 public:
     LeafStore() = default;
-    explicit LeafStore( std::vector<AABB> boxes ) : objects_(std::move(boxes)) {}
+    explicit LeafStore( std::vector<AABB> boxes ) : objects_(std::move(boxes))
+    {
+        n_ = static_cast<int>(objects_.size());
+        d_ = objects_.empty() ? 0 : static_cast<int>(objects_[0].lo.size());
+    }
 
-    int  size() const               { return static_cast<int>(objects_.size()); }
-    int  dim() const                { return objects_.empty() ? 0 : static_cast<int>(objects_[0].lo.size()); }
-    const AABB& object( int ii ) const { return objects_[ii]; }
-    const std::vector<AABB>& objects() const { return objects_; }
+    int  size() const { return n_; }
+    int  dim() const  { return d_; }
+    AABB object( int ii ) const
+    {
+        if ( pos_.empty() )
+        {
+            return objects_[ii];
+        }
+        return AABB{lo_.col(pos_[ii]), hi_.col(pos_[ii])};
+    }
 
     void prepare( const BuildOptions& opts )
     {
@@ -151,20 +161,20 @@ public:
                 throw std::invalid_argument("ellipsoid_tree: inconsistent box dimensions");
             }
         }
-        pos_.clear();
     }
 
+    // Moves the boxes into flat tree-order arrays and releases the objects.
     void set_order( const std::vector<int>& perm )
     {
-        const int n = size(), d = dim();
-        lo_.resize(d, n);
-        hi_.resize(d, n);
-        for ( int k = 0; k < n; ++k )
+        lo_.resize(d_, n_);
+        hi_.resize(d_, n_);
+        for ( int k = 0; k < n_; ++k )
         {
             lo_.col(k) = objects_[perm[k]].lo;
             hi_.col(k) = objects_[perm[k]].hi;
         }
         pos_ = inverse_permutation(perm);
+        std::vector<AABB>().swap(objects_);
     }
 
     template <class Fn>
@@ -179,7 +189,8 @@ public:
     }
 
 private:
-    std::vector<AABB> objects_;
+    int               n_ = 0, d_ = 0;
+    std::vector<AABB> objects_; // input copy, released after the build
     std::vector<int>  pos_;
     Eigen::MatrixXd   lo_, hi_; // (d, n), tree order
 };
@@ -189,12 +200,22 @@ class LeafStore<Ball>
 {
 public:
     LeafStore() = default;
-    explicit LeafStore( std::vector<Ball> balls ) : objects_(std::move(balls)) {}
+    explicit LeafStore( std::vector<Ball> balls ) : objects_(std::move(balls))
+    {
+        n_ = static_cast<int>(objects_.size());
+        d_ = objects_.empty() ? 0 : static_cast<int>(objects_[0].center.size());
+    }
 
-    int  size() const               { return static_cast<int>(objects_.size()); }
-    int  dim() const                { return objects_.empty() ? 0 : static_cast<int>(objects_[0].center.size()); }
-    const Ball& object( int ii ) const { return objects_[ii]; }
-    const std::vector<Ball>& objects() const { return objects_; }
+    int  size() const { return n_; }
+    int  dim() const  { return d_; }
+    Ball object( int ii ) const
+    {
+        if ( pos_.empty() )
+        {
+            return objects_[ii];
+        }
+        return Ball{center_.col(pos_[ii]), radius_(pos_[ii])};
+    }
 
     void prepare( const BuildOptions& opts )
     {
@@ -210,28 +231,24 @@ public:
                 B.radius *= opts.tau;
             }
         }
-        pos_.clear();
     }
 
+    // Moves the balls into flat tree-order arrays and releases the objects.
     void set_order( const std::vector<int>& perm )
     {
-        const int n = size(), d = dim();
-        center_.resize(d, n);
-        radius_.resize(n);
-        for ( int k = 0; k < n; ++k )
+        center_.resize(d_, n_);
+        radius_.resize(n_);
+        for ( int k = 0; k < n_; ++k )
         {
             center_.col(k) = objects_[perm[k]].center;
             radius_(k)     = objects_[perm[k]].radius;
         }
         pos_ = inverse_permutation(perm);
+        std::vector<Ball>().swap(objects_);
     }
 
     void rescale( double factor, const BuildOptions& )
     {
-        for ( Ball& B : objects_ )
-        {
-            B.radius *= factor;
-        }
         radius_ *= factor;
     }
 
@@ -247,7 +264,8 @@ public:
     }
 
 private:
-    std::vector<Ball> objects_;
+    int               n_ = 0, d_ = 0;
+    std::vector<Ball> objects_; // input copy, released after the build
     std::vector<int>  pos_;
     Eigen::MatrixXd   center_; // (d, n), tree order
     Eigen::VectorXd   radius_; // (n), tree order
@@ -258,13 +276,32 @@ class LeafStore<Ellipsoid>
 {
 public:
     LeafStore() = default;
-    explicit LeafStore( std::vector<Ellipsoid> ellipsoids ) : objects_(std::move(ellipsoids)) {}
+    explicit LeafStore( std::vector<Ellipsoid> ellipsoids ) : objects_(std::move(ellipsoids))
+    {
+        n_ = static_cast<int>(objects_.size());
+        d_ = objects_.empty() ? 0 : static_cast<int>(objects_[0].mu.size());
+    }
 
-    int  size() const                    { return static_cast<int>(objects_.size()); }
-    int  dim() const                     { return objects_.empty() ? 0 : static_cast<int>(objects_[0].mu.size()); }
-    const Ellipsoid& object( int ii ) const { return objects_[ii]; }
-    const std::vector<Ellipsoid>& objects() const { return objects_; }
-    bool precomputed() const             { return precomputed_; }
+    int  size() const       { return n_; }
+    int  dim() const        { return d_; }
+    bool precomputed() const { return precomputed_; }
+
+    // Reconstructed from the stored data: Sigma = Q diag(lambda) Q^T when the
+    // eigendecompositions are precomputed (equal to the input up to rounding).
+    Ellipsoid object( int ii ) const
+    {
+        if ( pos_.empty() )
+        {
+            return objects_[ii];
+        }
+        const int k = pos_[ii];
+        if ( precomputed_ )
+        {
+            const Eigen::Map<const Eigen::MatrixXd> Q(Q_.col(k).data(), d_, d_);
+            return Ellipsoid{mu_.col(k), Q * lambda_.col(k).asDiagonal() * Q.transpose()};
+        }
+        return Ellipsoid{mu_.col(k), Eigen::Map<const Eigen::MatrixXd>(Sigma_.col(k).data(), d_, d_)};
+    }
 
     void prepare( const BuildOptions& opts )
     {
@@ -281,14 +318,12 @@ public:
                 E.Sigma *= opts.tau * opts.tau;
             }
         }
-        pos_.clear();
         precomputed_ = opts.precompute;
         if ( precomputed_ )
         {
-            const int n = size();
-            Q_.resize(d * d, n);
-            lambda_.resize(d, n);
-            parallel_for(0, n, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+            Q_.resize(d * d, n_);
+            lambda_.resize(d, n_);
+            parallel_for(0, n_, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
             {
                 for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
                 {
@@ -300,12 +335,12 @@ public:
         }
     }
 
-    // Lays mu (and the precomputed Q, lambda) out in tree order.
+    // Moves the centers (and Q, lambda, or Sigma) into flat tree-order arrays
+    // and releases the objects.
     void set_order( const std::vector<int>& perm )
     {
-        const int n = size();
-        mu_.resize(dim(), n);
-        for ( int k = 0; k < n; ++k )
+        mu_.resize(d_, n_);
+        for ( int k = 0; k < n_; ++k )
         {
             mu_.col(k) = objects_[perm[k]].mu;
         }
@@ -314,45 +349,63 @@ public:
             Q_      = tree_ordered(Q_, perm);
             lambda_ = tree_ordered(lambda_, perm);
         }
+        else
+        {
+            Sigma_.resize(d_ * d_, n_);
+            for ( int k = 0; k < n_; ++k )
+            {
+                Sigma_.col(k) = Eigen::Map<const Eigen::VectorXd>(objects_[perm[k]].Sigma.data(), d_ * d_);
+            }
+        }
         pos_ = inverse_permutation(perm);
+        std::vector<Ellipsoid>().swap(objects_);
     }
 
     void rescale( double factor, const BuildOptions& )
     {
         const double f2 = factor * factor;
-        for ( Ellipsoid& E : objects_ )
-        {
-            E.Sigma *= f2;
-        }
         if ( precomputed_ )
         {
             lambda_ *= f2;
+        }
+        else
+        {
+            Sigma_ *= f2;
         }
     }
 
     template <class Fn>
     auto with_leaf_ref( int e, Fn&& fn ) const
     {
-        const int d = dim();
+        if ( pos_.empty() ) // during the build
+        {
+            if ( precomputed_ )
+            {
+                return fn(EllipsoidRef{objects_[e].mu, Eigen::Map<const Eigen::MatrixXd>(Q_.col(e).data(), d_, d_),
+                                       lambda_.col(e)});
+            }
+            const EllipsoidEigen ee = ellipsoid_eigen(objects_[e]);
+            return fn(ee.ref());
+        }
+        const int k = pos_[e];
         if ( precomputed_ )
         {
-            // Columns of Q_ / lambda_ are indexed by e before set_order and by pos_[e] after.
-            const int k = pos_.empty() ? e : pos_[e];
-            const Eigen::Ref<const Eigen::VectorXd> mu = pos_.empty() ? Eigen::Ref<const Eigen::VectorXd>(objects_[e].mu)
-                                                                      : Eigen::Ref<const Eigen::VectorXd>(mu_.col(k));
-            return fn(EllipsoidRef{mu, Eigen::Map<const Eigen::MatrixXd>(Q_.col(k).data(), d, d), lambda_.col(k)});
+            return fn(EllipsoidRef{mu_.col(k), Eigen::Map<const Eigen::MatrixXd>(Q_.col(k).data(), d_, d_),
+                                   lambda_.col(k)});
         }
-        const EllipsoidEigen ee = ellipsoid_eigen(objects_[e]);
-        return fn(ee.ref());
+        const SymmetricEigen es = symmetric_eigen(Eigen::Map<const Eigen::MatrixXd>(Sigma_.col(k).data(), d_, d_));
+        return fn(EllipsoidRef{mu_.col(k), es.Q, es.lambda});
     }
 
 private:
-    std::vector<Ellipsoid> objects_;
+    int                    n_ = 0, d_ = 0;
+    std::vector<Ellipsoid> objects_; // input copy, released after the build
     bool                   precomputed_ = false;
     std::vector<int>       pos_;
     Eigen::MatrixXd        mu_;     // (d, n): centers, tree order
-    Eigen::MatrixXd        Q_;      // (d*d, n): eigenvectors, column-major per leaf
-    Eigen::MatrixXd        lambda_; // (d, n): eigenvalues
+    Eigen::MatrixXd        Q_;      // (d*d, n): eigenvectors, column-major per leaf (precompute)
+    Eigen::MatrixXd        lambda_; // (d, n): eigenvalues (precompute)
+    Eigen::MatrixXd        Sigma_;  // (d*d, n): shape matrices (no precompute)
 };
 
 template <>
@@ -360,12 +413,23 @@ class LeafStore<Simplex>
 {
 public:
     LeafStore() = default;
-    explicit LeafStore( std::vector<Simplex> simplices ) : objects_(std::move(simplices)) {}
+    explicit LeafStore( std::vector<Simplex> simplices ) : objects_(std::move(simplices))
+    {
+        n_ = static_cast<int>(objects_.size());
+        d_ = objects_.empty() ? 0 : static_cast<int>(objects_[0].V.rows());
+    }
 
-    int  size() const                  { return static_cast<int>(objects_.size()); }
-    int  dim() const                   { return objects_.empty() ? 0 : static_cast<int>(objects_[0].V.rows()); }
-    const Simplex& object( int ii ) const { return objects_[ii]; }
-    const std::vector<Simplex>& objects() const { return objects_; }
+    int  size() const { return n_; }
+    int  dim() const  { return d_; }
+    Simplex object( int ii ) const
+    {
+        if ( pos_.empty() )
+        {
+            return objects_[ii];
+        }
+        const int k = pos_[ii];
+        return Simplex{V_.middleCols(voff_[k], voff_[k + 1] - voff_[k])};
+    }
 
     void prepare( const BuildOptions& opts )
     {
@@ -378,16 +442,14 @@ public:
                 throw std::invalid_argument("ellipsoid_tree: inconsistent simplex dimensions");
             }
         }
-        pos_.clear();
         precomputed_ = opts.precompute;
         A_tmp_.clear();
         b_tmp_.clear();
         if ( precomputed_ )
         {
-            const int n = size();
-            A_tmp_.resize(n);
-            b_tmp_.resize(n);
-            parallel_for(0, n, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+            A_tmp_.resize(n_);
+            b_tmp_.resize(n_);
+            parallel_for(0, n_, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
             {
                 for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
                 {
@@ -399,11 +461,12 @@ public:
         }
     }
 
-    // Lays the vertices and affine maps out in tree order in three flat
-    // arrays (simplices may have different vertex counts, hence offsets).
+    // Moves the vertices and affine maps into three flat tree-order arrays
+    // (simplices may have different vertex counts, hence offsets) and
+    // releases the objects.
     void set_order( const std::vector<int>& perm )
     {
-        const int n = size(), d = dim();
+        const int n = n_, d = d_;
         voff_.assign(n + 1, 0);
         for ( int k = 0; k < n; ++k )
         {
@@ -424,23 +487,24 @@ public:
                 Eigen::Map<Eigen::MatrixXd>(A_.data() + static_cast<std::size_t>(voff_[k]) * d, K, d) = A_tmp_[e];
                 Eigen::Map<Eigen::VectorXd>(b_.data() + voff_[k], K) = b_tmp_[e];
             }
-            A_tmp_ = std::vector<Eigen::MatrixXd>();
-            b_tmp_ = std::vector<Eigen::VectorXd>();
+            std::vector<Eigen::MatrixXd>().swap(A_tmp_);
+            std::vector<Eigen::VectorXd>().swap(b_tmp_);
         }
         pos_ = inverse_permutation(perm);
+        std::vector<Simplex>().swap(objects_);
     }
 
     template <class Fn>
     auto with_leaf_ref( int e, Fn&& fn ) const
     {
-        if ( pos_.empty() )
+        if ( pos_.empty() ) // during the build
         {
             const bool pre = precomputed_ && !A_tmp_.empty();
             return fn(SimplexRef{objects_[e].V, pre ? A_tmp_[e].data() : nullptr, pre ? b_tmp_[e].data() : nullptr});
         }
         const int k = pos_[e], K = voff_[k + 1] - voff_[k];
-        const Eigen::Map<const Eigen::MatrixXd> V(V_.data() + static_cast<std::size_t>(voff_[k]) * dim(), dim(), K);
-        return fn(SimplexRef{V, precomputed_ ? A_.data() + static_cast<std::size_t>(voff_[k]) * dim() : nullptr,
+        const Eigen::Map<const Eigen::MatrixXd> V(V_.data() + static_cast<std::size_t>(voff_[k]) * d_, d_, K);
+        return fn(SimplexRef{V, precomputed_ ? A_.data() + static_cast<std::size_t>(voff_[k]) * d_ : nullptr,
                              precomputed_ ? b_.data() + voff_[k] : nullptr});
     }
 
@@ -453,7 +517,8 @@ public:
     }
 
 private:
-    std::vector<Simplex>         objects_;
+    int                          n_ = 0, d_ = 0;
+    std::vector<Simplex>         objects_; // input copy, released after the build
     bool                         precomputed_ = false;
     std::vector<int>             pos_;
     std::vector<int>             voff_; // tree position -> first vertex column (n + 1 entries)
@@ -573,11 +638,12 @@ public:
     int size() const { return leaves_.size(); }
     /// Spatial dimension.
     int dim() const  { return leaves_.dim(); }
-    /// The ii-th indexed object (as indexed: after any build-time tau and rescale).
-    decltype(auto) object( int ii ) const { return leaves_.object(ii); }
-    /// All indexed objects, in index order (not available for Point leaves; see points()).
-    template <class L = Leaf, std::enable_if_t<!std::is_same<L, Point>::value, int> = 0>
-    const std::vector<Leaf>& objects() const { return leaves_.objects(); }
+    /// A copy of the ii-th indexed object (as indexed: after any build-time tau
+    /// and rescale), reconstructed from the tree's own data. The tree keeps
+    /// only what its queries read, laid out in tree order, not the objects
+    /// themselves: the caller manages its objects. Ellipsoids come back as
+    /// Sigma = Q diag(lambda) Q^T when precomputed (equal to the input up to rounding).
+    Leaf object( int ii ) const { return leaves_.object(ii); }
     /// The indexed points as columns of a (dim, n) matrix (Point leaves only).
     template <class L = Leaf, std::enable_if_t<std::is_same<L, Point>::value, int> = 0>
     const Eigen::MatrixXd& points() const { return leaves_.points(); }

@@ -97,7 +97,6 @@ void bind_tree( py::module_& m )
                 "objects"_a, py::kw_only(), "fit"_a = "from_leaves", "relative_padding"_a = default_padding(),
                 "precompute"_a = true, "tau"_a = 1.0, "shape_regularization"_a = 1e-6,
                 "shape_iterations"_a = BuildOptions{}.shape_iterations, "num_threads"_a = 0);
-        cls.def_property_readonly("objects", []( const Tree& t ) { return t.objects(); });
     }
 
     cls.def("__len__", &Tree::size)
