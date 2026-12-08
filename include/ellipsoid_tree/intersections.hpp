@@ -606,8 +606,9 @@ struct AABBRef      { VecRef lo; VecRef hi; };
 struct BallRef      { VecRef c; double r; };
 /// View of an ellipsoid in principal axes: {x : sum_k (Q^T (x - mu))_k^2 / lambda_k <= 1}.
 struct EllipsoidRef { VecRef mu; MatRef Q; VecRef lambda; };
-/// View of a simplex; A/b optionally point at its precomputed affine-coordinate map.
-struct SimplexRef   { MatRef V; const Eigen::MatrixXd* A; const Eigen::VectorXd* b; };
+/// View of a simplex; A/b optionally point at its precomputed affine-coordinate map
+/// ((K, d) column-major and K entries, for K vertices).
+struct SimplexRef   { MatRef V; const double* A; const double* b; };
 /// View of a segment.
 struct SegmentRef   { VecRef a; VecRef b; };
 /// View of a halfspace.
@@ -620,7 +621,8 @@ inline auto with_affine_map( const SimplexRef& S, Fn&& fn )
 {
     if ( S.A != nullptr && S.b != nullptr )
     {
-        return fn(*S.A, *S.b);
+        const Eigen::Index K = S.V.cols(), d = S.V.rows();
+        return fn(Eigen::Map<const Eigen::MatrixXd>(S.A, K, d), Eigen::Map<const Eigen::VectorXd>(S.b, K));
     }
     std::pair<Eigen::MatrixXd, Eigen::VectorXd> Ab = simplex_transform(S.V);
     return fn(Ab.first, Ab.second);
@@ -740,9 +742,16 @@ inline bool kernel( const PointRef& P, const SimplexRef& S )
     const int dim = static_cast<int>(S.V.rows());
     if ( S.V.cols() == dim + 1 )
     {
-        return with_affine_map(S, [&]( const Eigen::MatrixXd& A, const Eigen::VectorXd& b )
+        return with_affine_map(S, [&]( const auto& A, const auto& b )
         {
-            return ((A * P.x + b).array() >= 0.0).all();
+            for ( Eigen::Index r = 0; r < A.rows(); ++r ) // no temporaries
+            {
+                if ( !(A.row(r).dot(P.x) + b(r) >= 0.0) )
+                {
+                    return false;
+                }
+            }
+            return true;
         });
     }
     const double tol = membership_tolerance(S.V, P.x);
@@ -1252,7 +1261,7 @@ inline bool kernel( const SimplexRef& S, const SegmentRef& seg )
     {
         // Affine coords along the segment are linear in t: intersect the
         // intervals where each coordinate is nonnegative.
-        return with_affine_map(S, [&]( const Eigen::MatrixXd& A, const Eigen::VectorXd& b )
+        return with_affine_map(S, [&]( const auto& A, const auto& b )
         {
             return segment_affine_feasible(A * seg.a + b, A * (seg.b - seg.a));
         });
