@@ -9,16 +9,18 @@
 ///
 /// A BVH over n leaf objects is a topology plus a volume assignment.
 ///
-/// Topology: a full binary tree with 2n-1 nodes (every level full except the
-/// last, which fills left to right), numbered depth-first: node b's left child
-/// is b+1 and its right child follows the whole left subtree, so every subtree
-/// occupies a contiguous block of node indices and a node sits next to its
-/// first child in memory. A permutation maps leaf nodes to object indices;
-/// node b owns a contiguous range of the permuted objects. The partition depends only
-/// on the objects' center points: each node's range is sorted along the axis
-/// where its centers spread the most and split at heap_left_size. So every
-/// node family, and every rescaling of the objects about their centers, gets
-/// the same topology from the same input.
+/// Topology: a full binary tree whose m = ceil(n / leaf_size) leaf nodes
+/// each hold 1 to leaf_size objects (2m - 1 nodes; every level full except
+/// the last, which fills left to right), numbered depth-first: node b's left
+/// child is b+1 and its right child follows the whole left subtree, so every
+/// subtree occupies a contiguous block of node indices and a node sits next
+/// to its first child in memory. A permutation puts the objects in tree
+/// order; node b owns a contiguous range of it. The partition depends only
+/// on the objects' center points: each node's range is partitioned along the
+/// axis where its centers spread the most, giving each child its share of
+/// the leaf nodes and of the objects. So every node family, and every
+/// rescaling of the objects about their centers, gets the same topology from
+/// the same input.
 ///
 /// Volumes: every node b stores an axis-aligned box A_b, and, for the Ball and
 /// Ellipsoid families, a volume V_b, such that V_b and A_b both contain every
@@ -31,7 +33,8 @@
 /// Padding can only cost an extra recursion, never add a false result.
 ///
 /// Traversal is visitor-based. visit() takes a node predicate ("might the
-/// query meet node b?") and a leaf callback; visit_pairs() and
+/// query meet node b?") and a callback for each object of a reached leaf
+/// node; visit_pairs() and
 /// visit_self_pairs() implement dual-tree simultaneous descent, splitting the
 /// node with the larger mean-width measure.
 
@@ -75,6 +78,11 @@ struct BuildOptions
     /// moment-matched ellipsoid). Refinement never makes a node larger.
     int    shape_iterations = 20;
     int    num_threads = 0;              ///< Threads for precomputation and fitting (0: all hardware threads).
+    /// Most objects a leaf node holds. Leaf nodes hold between about
+    /// leaf_size / 2 and leaf_size objects (all of them when there are fewer);
+    /// queries test the node volume once and then every object in the leaf.
+    /// 1 gives one object per leaf node.
+    int    leaf_size = 1;
 };
 
 namespace detail {
@@ -153,9 +161,19 @@ inline void ref_box( const BallRef& B, Eigen::Ref<Eigen::VectorXd> lo, Eigen::Re
 }
 inline void ref_box( const EllipsoidRef& E, Eigen::Ref<Eigen::VectorXd> lo, Eigen::Ref<Eigen::VectorXd> hi )
 {
-    const Eigen::VectorXd w = ellipsoid_half_widths(E);
-    lo = E.mu - w;
-    hi = E.mu + w;
+    // Half-widths sqrt(sum_k Q_ik^2 lambda_k), without allocating.
+    const Eigen::Index d = E.mu.size();
+    for ( Eigen::Index i = 0; i < d; ++i )
+    {
+        double w = 0.0;
+        for ( Eigen::Index k = 0; k < d; ++k )
+        {
+            w += E.Q(i, k) * E.Q(i, k) * std::max(E.lambda(k), 0.0);
+        }
+        w = std::sqrt(w);
+        lo(i) = E.mu(i) - w;
+        hi(i) = E.mu(i) + w;
+    }
 }
 inline void ref_box( const SimplexRef& S, Eigen::Ref<Eigen::VectorXd> lo, Eigen::Ref<Eigen::VectorXd> hi )
 {
@@ -290,10 +308,15 @@ public:
     template <class Leaves>
     void build( const Leaves& leaves, const BuildOptions& opts )
     {
+        if ( opts.leaf_size < 1 )
+        {
+            throw std::invalid_argument("ellipsoid_tree::BuildOptions: leaf_size must be at least 1");
+        }
         opts_       = opts;
         dim_        = leaves.dim();
         num_leaves_ = leaves.size();
-        num_nodes_  = (num_leaves_ > 0) ? 2 * num_leaves_ - 1 : 0;
+        const int num_buckets = (num_leaves_ + opts.leaf_size - 1) / opts.leaf_size;
+        num_nodes_  = (num_leaves_ > 0) ? 2 * num_buckets - 1 : 0;
         build_topology(leaves);
         refit(leaves);
     }
@@ -311,19 +334,32 @@ public:
             return;
         }
 
-        // Leaf boxes, padded; internal boxes are exact unions of their children
-        // (children have larger indices than their parent, so a reverse sweep
-        // sees children first).
+        // Leaf boxes (unions of their objects' boxes), padded; internal boxes
+        // are exact unions of their children (children have larger indices
+        // than their parent, so a reverse sweep sees children first).
         detail::parallel_for(0, num_nodes_, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
         {
+            Eigen::VectorXd olo(dim_), ohi(dim_);
             for ( std::ptrdiff_t b = aa; b < bb; ++b )
             {
                 if ( !is_leaf(static_cast<int>(b)) )
                 {
                     continue;
                 }
-                const int e = i2e_(b);
-                leaves.with_leaf_ref(e, [&]( const auto& r ) { detail::ref_box(r, lo_.col(b), hi_.col(b)); });
+                for ( int k = links_[b].start; k < links_[b].stop; ++k )
+                {
+                    leaves.with_leaf_ref(perm_[k], [&]( const auto& r ) { detail::ref_box(r, olo, ohi); });
+                    if ( k == links_[b].start )
+                    {
+                        lo_.col(b) = olo;
+                        hi_.col(b) = ohi;
+                    }
+                    else
+                    {
+                        lo_.col(b) = lo_.col(b).cwiseMin(olo);
+                        hi_.col(b) = hi_.col(b).cwiseMax(ohi);
+                    }
+                }
                 detail::pad_box(lo_.col(b), hi_.col(b), opts_.relative_padding);
             }
         }, opts_.num_threads);
@@ -346,29 +382,35 @@ public:
 
     /// Spatial dimension.
     int  dim() const        { return dim_; }
-    /// Number of leaves (external objects).
+    /// Number of leaf objects (external objects).
     int  num_leaves() const { return num_leaves_; }
-    /// Total number of nodes (2 * num_leaves - 1, or 0 when empty).
+    /// Total number of nodes (2 * number of leaf nodes - 1, or 0 when empty).
     int  num_nodes() const  { return num_nodes_; }
     /// True when the hierarchy contains no nodes.
     bool empty() const      { return num_nodes_ == 0; }
     /// The options this hierarchy was built with.
     const BuildOptions& options() const { return opts_; }
 
-    /// True when node is a leaf (owns exactly one object).
-    bool is_leaf( int node ) const        { return stop_(node) - start_(node) == 1; }
+    /// True when node is a leaf node (has no children; holds 1 to leaf_size objects).
+    bool is_leaf( int node ) const        { return links_[node].right == 0; }
     /// Index of node's left child (depth-first numbering: node + 1).
     int  left_child( int node ) const     { return node + 1; }
-    /// Index of node's right child: after the left subtree, whose m leaves
-    /// take 2m - 1 node indices.
-    int  right_child( int node ) const    { return node + 2 * (stop_(node + 1) - start_(node + 1)); }
-    /// External object index stored at a leaf node (-1 for internal nodes).
-    int  external_index( int node ) const { return i2e_(node); }
-    /// Smallest external index of the leaves under a node (lets searches that
+    /// Index of node's right child: after the left subtree, whose m leaf
+    /// nodes take 2m - 1 node indices.
+    int  right_child( int node ) const    { return links_[node].right; }
+    /// External index of the object at tree-order position k (permutation()[k]).
+    int  object_at( int k ) const         { return perm_[k]; }
+    /// External index of a leaf node's object when it holds exactly one, else -1.
+    int  external_index( int node ) const
+    {
+        return (is_leaf(node) && links_[node].stop - links_[node].start == 1) ? perm_[links_[node].start] : -1;
+    }
+    /// Smallest external index of the objects under a node (lets searches that
     /// break ties by index prune subtrees that cannot win a tie).
-    int  min_external_index( int node ) const { return min_ext_(node); }
-    /// External indices of the leaves under node, as a contiguous range of permutation().
-    std::pair<int, int> leaf_range( int node ) const { return std::make_pair(start_(node), stop_(node)); }
+    int  min_external_index( int node ) const { return links_[node].min_ext; }
+    /// Tree-order positions [first, second) of the objects under node: their
+    /// external indices are permutation()[k] for k in the range.
+    std::pair<int, int> leaf_range( int node ) const { return std::make_pair(links_[node].start, links_[node].stop); }
     /// Leaf order: permutation()[k] is the external index of the k-th leaf in tree order.
     const std::vector<int>& permutation() const { return perm_; }
 
@@ -391,9 +433,9 @@ public:
     }
 
     /// Depth-first traversal. might_hit(node) decides whether to descend into
-    /// a node; on_leaf(external_index) is called for each reached leaf and
-    /// stops the whole traversal by returning false. Returns false iff the
-    /// traversal was stopped early.
+    /// a node; on_leaf(external_index) is called for each object of a reached
+    /// leaf node and stops the whole traversal by returning false. Returns
+    /// false iff the traversal was stopped early.
     template <class NodePredicate, class LeafCallback>
     bool visit( NodePredicate&& might_hit, LeafCallback&& on_leaf ) const
     {
@@ -414,9 +456,12 @@ public:
             }
             if ( is_leaf(node) )
             {
-                if ( !on_leaf(i2e_(node)) )
+                for ( int k = links_[node].start; k < links_[node].stop; ++k )
                 {
-                    return false;
+                    if ( !on_leaf(perm_[k]) )
+                    {
+                        return false;
+                    }
                 }
             }
             else
@@ -437,9 +482,7 @@ private:
     template <class Leaves>
     void build_topology( const Leaves& leaves )
     {
-        i2e_ = Eigen::VectorXi::Constant(num_nodes_, -1);
-        start_.resize(num_nodes_);
-        stop_.resize(num_nodes_);
+        links_.assign(static_cast<std::size_t>(num_nodes_), Links{});
         perm_.resize(num_leaves_);
         std::iota(perm_.begin(), perm_.end(), 0);
         if ( num_nodes_ == 0 )
@@ -456,24 +499,37 @@ private:
             }
         }, opts_.num_threads);
 
-        // Depth-first numbering: a subtree with m leaves takes 2m - 1
-        // consecutive indices, so node b's children are b + 1 and
-        // b + 2 * (left leaves). Ranges are split in any order (a work stack).
-        start_(0) = 0;
-        stop_(0)  = num_leaves_;
+        // The leaf nodes form a complete binary tree (every level full except
+        // the last, filled left to right) and share the objects evenly, so
+        // each holds between leaf_size / 2 and leaf_size of them. Depth-first
+        // numbering: a subtree with m leaf nodes takes 2m - 1 consecutive
+        // indices, so node b's children are b + 1 and b + 2 * (left leaf
+        // nodes). Ranges are split in any order (a work stack of (node,
+        // leaf-node count)).
+        const int B = opts_.leaf_size;
+        links_[0].start = 0;
+        links_[0].stop  = num_leaves_;
         Eigen::VectorXd kmin(dim_), kmax(dim_);
-        std::vector<int> todo{0};
+        std::vector<std::pair<int, int>> todo{{0, (num_nodes_ + 1) / 2}};
         while ( !todo.empty() )
         {
-            const int node = todo.back();
+            const int node = todo.back().first;
+            const int m    = todo.back().second;
             todo.pop_back();
-            const int s0 = start_(node);
-            const int s1 = stop_(node);
-            if ( s1 - s0 == 1 )
+            const int s0 = links_[node].start;
+            const int s1 = links_[node].stop;
+            if ( m == 1 )
             {
-                i2e_(node) = perm_[s0];
-                continue;
+                continue; // a leaf node
             }
+            // Objects for the left subtree: its share of the leaf nodes,
+            // clamped so every leaf node gets 1 to B objects.
+            const int n  = s1 - s0;
+            const int mL = detail::heap_left_size(m);
+            const int mR = m - mL;
+            const long long share = (static_cast<long long>(n) * mL + m / 2) / m;
+            const int nL = static_cast<int>(std::min<long long>(std::min<long long>(static_cast<long long>(mL) * B, n - mR),
+                                                                std::max<long long>(std::max<long long>(mL, n - static_cast<long long>(mR) * B), share)));
             kmin = keys.col(perm_[s0]);
             kmax = kmin;
             for ( int ii = s0 + 1; ii < s1; ++ii )
@@ -488,7 +544,7 @@ private:
             }
             // Partition, not sort: the (key, index) order is a strict total
             // order, so the set on each side of mid is unique. O(N log N) total.
-            const int mid = s0 + detail::heap_left_size(s1 - s0);
+            const int mid = s0 + nL;
             std::nth_element(perm_.begin() + s0, perm_.begin() + mid, perm_.begin() + s1,
                              [&]( int aa, int bb )
                              {
@@ -497,17 +553,23 @@ private:
                                  return (ka < kb) || (ka == kb && aa < bb); // index tie-break: deterministic
                              });
             const int left  = node + 1;
-            const int right = node + 2 * (mid - s0);
-            start_(left)  = s0;  stop_(left)  = mid;
-            start_(right) = mid; stop_(right) = s1;
-            todo.push_back(right);
-            todo.push_back(left);
+            const int right = node + 2 * mL;
+            links_[node].right  = right;
+            links_[left].start  = s0;  links_[left].stop  = mid;
+            links_[right].start = mid; links_[right].stop = s1;
+            todo.emplace_back(right, mR);
+            todo.emplace_back(left, mL);
         }
-        min_ext_.resize(num_nodes_);
         for ( int node = num_nodes_ - 1; node >= 0; --node )
         {
-            min_ext_(node) = is_leaf(node) ? i2e_(node)
-                                           : std::min(min_ext_(left_child(node)), min_ext_(right_child(node)));
+            if ( is_leaf(node) )
+            {
+                links_[node].min_ext = *std::min_element(perm_.begin() + links_[node].start, perm_.begin() + links_[node].stop);
+            }
+            else
+            {
+                links_[node].min_ext = std::min(links_[left_child(node)].min_ext, links_[right_child(node)].min_ext);
+            }
         }
     }
 
@@ -517,10 +579,15 @@ private:
     BuildOptions     opts_;
     Eigen::MatrixXd  lo_;      // (dim, num_nodes), padded
     Eigen::MatrixXd  hi_;      // (dim, num_nodes), padded
-    Eigen::VectorXi  i2e_;     // leaf node -> external object index; -1 for internal
-    Eigen::VectorXi  min_ext_; // node -> smallest external index under it
-    Eigen::VectorXi  start_;   // node -> first position in perm_
-    Eigen::VectorXi  stop_;    // node -> one past the last position in perm_
+    // Topology of one node, together so that a traversal step loads one record.
+    struct Links
+    {
+        int right   = 0; // right child; 0 for leaf nodes
+        int start   = 0; // first position in perm_
+        int stop    = 0; // one past the last position in perm_
+        int min_ext = 0; // smallest external index under the node
+    };
+    std::vector<Links> links_;
     std::vector<int> perm_;    // tree-order position -> external index
     Eigen::VectorXd  measure_; // node -> mean-width measure
     typename detail::VolumeFamily<Volume>::Store vol_;
@@ -1202,10 +1269,12 @@ inline auto VolumeFamily<Ellipsoid>::with_node_ref( const BVH<Ellipsoid>& T, int
 
 namespace detail {
 
-// One step of the simultaneous descent: tests (a, b) and either reports a
-// leaf pair or pushes the children of the larger node. For Self (one tree),
-// a diagonal pair (n, n) expands into (L,L), (R,R), (L,R), never (R,L), so
-// each unordered pair of distinct leaves is visited at most once.
+// One step of the simultaneous descent: tests (a, b) and either reports the
+// object pairs of two leaf nodes or pushes the children of the larger node.
+// For Self (one tree), a diagonal pair (n, n) expands into (L,L), (R,R),
+// (L,R), never (R,L), and a diagonal leaf node reports each pair of its
+// objects once, so each unordered pair of distinct objects is visited at
+// most once.
 template <bool Self, class VA, class VB, class PairPredicate, class Push, class LeafPair>
 inline bool descend_pair_step( const BVH<VA>& A, const BVH<VB>& B, int a, int b,
                                PairPredicate& might_hit, Push&& push, LeafPair& on_leaf_pair )
@@ -1217,6 +1286,18 @@ inline bool descend_pair_step( const BVH<VA>& A, const BVH<VB>& B, int a, int b,
             push(A.left_child(a),  A.left_child(a));
             push(A.right_child(a), A.right_child(a));
             push(A.left_child(a),  A.right_child(a));
+            return true;
+        }
+        const std::pair<int, int> ra = A.leaf_range(a);
+        for ( int i = ra.first; i < ra.second; ++i )
+        {
+            for ( int j = i + 1; j < ra.second; ++j )
+            {
+                if ( !on_leaf_pair(A.object_at(i), A.object_at(j)) )
+                {
+                    return false;
+                }
+            }
         }
         return true;
     }
@@ -1228,7 +1309,19 @@ inline bool descend_pair_step( const BVH<VA>& A, const BVH<VB>& B, int a, int b,
     const bool b_leaf = B.is_leaf(b);
     if ( a_leaf && b_leaf )
     {
-        return on_leaf_pair(A.external_index(a), B.external_index(b));
+        const std::pair<int, int> ra = A.leaf_range(a);
+        const std::pair<int, int> rb = B.leaf_range(b);
+        for ( int i = ra.first; i < ra.second; ++i )
+        {
+            for ( int j = rb.first; j < rb.second; ++j )
+            {
+                if ( !on_leaf_pair(A.object_at(i), B.object_at(j)) )
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
     const double size_a = a_leaf ? -1.0 : A.node_measure(a);
     const double size_b = b_leaf ? -1.0 : B.node_measure(b);
@@ -1332,8 +1425,10 @@ inline std::vector<Out> collect_pairs_parallel( const BVH<VA>& A, const BVH<VB>&
 } // end namespace detail
 
 /// Simultaneous depth-first descent of two hierarchies. might_hit(a, b) is
-/// the node-pair test; on_leaf_pair(ia, ib) receives external indices and
-/// returns false to stop. Returns false if stopped early.
+/// the node-pair test; on_leaf_pair(ia, ib) receives the external indices of
+/// every object pair of two leaf nodes that pass it (so with leaf_size > 1
+/// the callback does its own test) and returns false to stop. Returns false
+/// if stopped early.
 template <class VA, class VB, class PairPredicate, class LeafPairCallback>
 bool visit_pairs( const BVH<VA>& A, const BVH<VB>& B,
                   PairPredicate&& might_hit, LeafPairCallback&& on_leaf_pair )
@@ -1345,9 +1440,10 @@ bool visit_pairs( const BVH<VA>& A, const BVH<VB>& B,
     return detail::descend_pairs_from<false>(A, B, 0, 0, might_hit, on_leaf_pair);
 }
 
-/// Self-collision variant: visits each unordered pair of distinct leaves at
+/// Self-collision variant: visits each unordered pair of distinct objects at
 /// most once. Expanding a diagonal pair (n, n) into (L,L), (R,R), (L,R) — and
-/// never (R,L) — is what guarantees the once-only property.
+/// never (R,L) — and taking each pair inside a diagonal leaf node once is
+/// what guarantees the once-only property.
 template <class V, class PairPredicate, class LeafPairCallback>
 bool visit_self_pairs( const BVH<V>& T,
                        PairPredicate&& might_hit, LeafPairCallback&& on_leaf_pair )

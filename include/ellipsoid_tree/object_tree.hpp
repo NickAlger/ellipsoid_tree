@@ -867,7 +867,8 @@ public:
     }
 
     /// Node test used by every descent: padded AABB overlap, then (except at
-    /// leaf pairs) the family volumes' sound intersection test.
+    /// pairs of single-object leaf nodes, where the exact test follows at
+    /// once) the family volumes' sound intersection test.
     template <class VA, class VB>
     static bool nodes_might_meet( const BVH<VA>& A, int a, const BVH<VB>& B, int b )
     {
@@ -875,9 +876,9 @@ public:
         {
             return false;
         }
-        if ( A.is_leaf(a) && B.is_leaf(b) )
+        if ( A.external_index(a) >= 0 && B.external_index(b) >= 0 )
         {
-            return true;
+            return true; // two single-object leaf nodes
         }
         return A.with_node_volume(a, [&]( const auto& va )
         {
@@ -953,9 +954,9 @@ private:
                     {
                         return false;
                     }
-                    if ( bvh_.is_leaf(b) )
+                    if ( bvh_.external_index(b) >= 0 )
                     {
-                        return true;
+                        return true; // a single-object leaf node: the exact test follows
                     }
                     return bvh_.with_node_volume(b, [&]( const auto& nr ) { return detail::node_test(qr, nr); });
                 },

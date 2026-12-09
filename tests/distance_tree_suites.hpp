@@ -202,13 +202,14 @@ inline void check_same_pair( const PairDistance& got, const PairDistance& want )
 // rather than nested generic lambdas: GCC 13 mis-evaluates `if constexpr` on
 // an outer generic lambda's type alias inside an inner one.)
 template <class LA, class Family>
-void pair_distances_from( const ObjectTree<LA, Family>& A, int d, std::mt19937& gen, int& farthest_checked )
+void pair_distances_from( const ObjectTree<LA, Family>& A, int d, std::mt19937& gen, int& farthest_checked,
+                          const BuildOptions& bopts )
 {
     for_each_leaf_type([&]( auto tag_b )
     {
         using LB = decltype(tag_b);
         // Spread apart so the closest pair is not a trivial overlap
-        const ObjectTree<LB, AABB> B(random_objects<LB>(d, 35, gen, 3.0));
+        const ObjectTree<LB, AABB> B(random_objects<LB>(d, 35, gen, 3.0), bopts);
         check_same_pair(closest_pair(A, B), brute_pair<false, false>(A, B, DistanceOptions()));
         if constexpr ( detail::is_farthest_pair<LA, LB>::value )
         {
@@ -224,17 +225,23 @@ void pair_distances_equal_brute_force()
 {
     std::mt19937 gen(4003);
     int farthest_checked = 0;
-    for ( int d : {2, 3} )
+    for ( int leaf_size : {1, 5} ) // one object per leaf node, and several
     {
-        for_each_leaf_type([&]( auto tag_a )
+        BuildOptions bopts;
+        bopts.leaf_size = leaf_size;
+        for ( int d : {2, 3} )
         {
-            using LA = decltype(tag_a);
-            const ObjectTree<LA, Family> A(random_objects<LA>(d, 40, gen));
-            check_same_pair(self_closest_pair(A), brute_pair<false, true>(A, A, DistanceOptions()));
-            pair_distances_from(A, d, gen, farthest_checked);
-        });
+            for_each_leaf_type([&]( auto tag_a )
+            {
+                using LA = decltype(tag_a);
+                const ObjectTree<LA, Family> A(random_objects<LA>(d, 40, gen), bopts);
+                check_same_pair(self_closest_pair(A), brute_pair<false, true>(A, A, DistanceOptions()));
+                pair_distances_from(A, d, gen, farthest_checked, bopts);
+            });
+        }
     }
-    CHECK(farthest_checked == 2 * (25 - 3)); // every leaf pair but AABB-Ellipsoid (twice) and Ellipsoid-Ellipsoid
+    // every leaf pair but AABB-Ellipsoid (twice) and Ellipsoid-Ellipsoid, for both leaf sizes
+    CHECK(farthest_checked == 2 * 2 * (25 - 3));
 }
 
 } // namespace tree_test_support

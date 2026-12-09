@@ -73,30 +73,34 @@ void bind_tree( py::module_& m )
     if constexpr ( std::is_same<Leaf, Point>::value )
     {
         cls.def(py::init([]( const RowsXd& points, const std::string& fit, double relative_padding, bool precompute,
-                             double tau, double shape_regularization, int shape_iterations, int num_threads )
+                             double tau, double shape_regularization, int shape_iterations, int num_threads,
+                             int leaf_size )
                 {
                     return Tree(cols_from_rows(points),
                                 make_options(fit, relative_padding, precompute, tau, shape_regularization, shape_iterations,
-                                             num_threads));
+                                             num_threads, leaf_size));
                 }),
                 "points"_a, py::kw_only(), "fit"_a = "from_leaves", "relative_padding"_a = default_padding(),
                 "precompute"_a = true, "tau"_a = 1.0, "shape_regularization"_a = 1e-6,
                 "shape_iterations"_a = BuildOptions{}.shape_iterations, "num_threads"_a = 0,
+                "leaf_size"_a = BuildOptions{}.leaf_size,
                 "Points as rows: shape (n, d).");
         cls.def_property_readonly("points", []( const Tree& t ) { return Eigen::MatrixXd(t.points().transpose()); });
     }
     else
     {
         cls.def(py::init([]( std::vector<Leaf> objects, const std::string& fit, double relative_padding,
-                             bool precompute, double tau, double shape_regularization, int shape_iterations, int num_threads )
+                             bool precompute, double tau, double shape_regularization, int shape_iterations, int num_threads,
+                             int leaf_size )
                 {
                     return Tree(std::move(objects),
                                 make_options(fit, relative_padding, precompute, tau, shape_regularization, shape_iterations,
-                                             num_threads));
+                                             num_threads, leaf_size));
                 }),
                 "objects"_a, py::kw_only(), "fit"_a = "from_leaves", "relative_padding"_a = default_padding(),
                 "precompute"_a = true, "tau"_a = 1.0, "shape_regularization"_a = 1e-6,
-                "shape_iterations"_a = BuildOptions{}.shape_iterations, "num_threads"_a = 0);
+                "shape_iterations"_a = BuildOptions{}.shape_iterations, "num_threads"_a = 0,
+                "leaf_size"_a = BuildOptions{}.leaf_size);
     }
 
     cls.def("__len__", &Tree::size)

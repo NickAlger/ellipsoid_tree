@@ -77,9 +77,10 @@ class AABBTree(_TreeFamily):
 
     Build options (keywords): fit ('from_leaves' | 'from_children'),
     relative_padding, precompute, tau, shape_regularization, shape_iterations,
-    num_threads. shape_iterations (default 20) refines ball and ellipsoid
-    nodes toward the smallest enclosing ball / minimum-volume ellipsoid;
-    0 gives the cheapest build.
+    num_threads, leaf_size. shape_iterations (default 20) refines ball and
+    ellipsoid nodes toward the smallest enclosing ball / minimum-volume
+    ellipsoid; 0 gives the cheapest build. leaf_size is the most objects a
+    leaf node holds (default 1).
     """
 
 

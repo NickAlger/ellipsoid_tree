@@ -137,6 +137,44 @@ inline double farthest_node_bound( const Tree& T, int b, const DistanceFrame& f 
     return std::min(ub_box, ub_vol);
 }
 
+// Leaf pairs ranked directly, without a cheap object bound first: the
+// ranking itself costs about as much as a bound.
+template <class QR, class LR>
+struct cheap_rank : std::false_type {};
+template <> struct cheap_rank<PointRef, PointRef> : std::true_type {};
+template <> struct cheap_rank<PointRef, AABBRef>  : std::true_type {};
+
+// Bound on the distance between a query (frame f, view qr) and one object
+// lr of a multi-object leaf node: the node bound, with the object's own
+// box and shape in place of the node volume.
+template <bool Far, class QR, class LR>
+inline double object_bound( const QR& qr, const LR& lr, const DistanceFrame& f )
+{
+    const Eigen::Index d = ref_dim(lr);
+    ScratchVec lo(d), hi(d);
+    ref_box(lr, lo.v, hi.v);
+    if constexpr ( Far )
+    {
+        return std::min(box_box_farthest(f.lo, f.hi, lo.v, hi.v), radius_about(lr, f.center) + f.radius);
+    }
+    else
+    {
+        return std::max(box_box_distance(f.lo, f.hi, lo.v, hi.v), center_separation_bound(qr, lr));
+    }
+}
+
+// Lower bound on the closest distance between two objects: their boxes'
+// distance and the center-line bound.
+template <class RA, class RB>
+inline double object_pair_bound( const RA& ra, const RB& rb )
+{
+    const Eigen::Index d = ref_dim(ra);
+    ScratchVec alo(d), ahi(d), blo(d), bhi(d);
+    ref_box(ra, alo.v, ahi.v);
+    ref_box(rb, blo.v, bhi.v);
+    return std::max(box_box_distance(alo.v, ahi.v, blo.v, bhi.v), center_separation_bound(ra, rb));
+}
+
 // ---- single query ----
 
 // Ranking key: smaller is better. Closest: (distance, index); farthest: (-distance, index).
@@ -233,6 +271,8 @@ inline std::vector<Ranked> best_first( const Tree& T, const QR& qr, const Distan
 
     // (key, smallest index below, node): the heap pops the smallest key, and
     // among equal keys the subtree with the smallest index (ties resolve early).
+    // A single object of a multi-object leaf node enters as node -(k + 1),
+    // k its tree-order position, keyed by its own bound.
     using Entry = std::tuple<double, int, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> heap;
     auto push = [&]( int b )
@@ -242,6 +282,25 @@ inline std::vector<Ranked> best_first( const Tree& T, const QR& qr, const Distan
         if ( !prunable(bound, mi) )
         {
             heap.emplace(Far ? -bound : bound, mi, b);
+        }
+    };
+    // Ranks one object and keeps it if it is among the k best so far.
+    auto rank_object = [&]( int e )
+    {
+        const double cap  = Far ? std::numeric_limits<double>::infinity() : threshold();
+        const double dist = T.with_leaf_ref(e, [&]( const auto& lr ) { return rank_value<Far>(qr, lr, raw, cap); });
+        if ( static_cast<int>(best.size()) < k || better<Far>(dist, e, best.back().distance, best.back().index) )
+        {
+            const Ranked item{dist, e};
+            auto pos = std::upper_bound(best.begin(), best.end(), item, []( const Ranked& x, const Ranked& y )
+            {
+                return better<Far>(x.distance, x.index, y.distance, y.index);
+            });
+            best.insert(pos, item);
+            if ( static_cast<int>(best.size()) > k )
+            {
+                best.pop_back();
+            }
         }
     };
     push(0);
@@ -255,23 +314,37 @@ inline std::vector<Ranked> best_first( const Tree& T, const QR& qr, const Distan
             break; // later entries have larger keys, or equal keys and larger indices
         }
         const int b = std::get<2>(top);
-        if ( H.is_leaf(b) )
+        if ( b < 0 )
         {
-            const int e = H.external_index(b);
-            const double cap  = Far ? std::numeric_limits<double>::infinity() : threshold();
-            const double dist = T.with_leaf_ref(e, [&]( const auto& lr ) { return rank_value<Far>(qr, lr, raw, cap); });
-            if ( static_cast<int>(best.size()) < k || better<Far>(dist, e, best.back().distance, best.back().index) )
+            rank_object(H.object_at(-b - 1));
+        }
+        else if ( H.is_leaf(b) )
+        {
+            const std::pair<int, int> range = H.leaf_range(b);
+            if ( range.second - range.first == 1 )
             {
-                const Ranked item{dist, e};
-                auto pos = std::upper_bound(best.begin(), best.end(), item, []( const Ranked& x, const Ranked& y )
+                rank_object(H.object_at(range.first));
+                continue;
+            }
+            for ( int kk = range.first; kk < range.second; ++kk )
+            {
+                const int e = H.object_at(kk);
+                T.with_leaf_ref(e, [&]( const auto& lr )
                 {
-                    return better<Far>(x.distance, x.index, y.distance, y.index);
+                    if constexpr ( cheap_rank<QR, std::decay_t<decltype(lr)>>::value )
+                    {
+                        rank_object(e);
+                    }
+                    else
+                    {
+                        const double bound = object_bound<Far>(qr, lr, f);
+                        if ( !prunable(bound, e) )
+                        {
+                            heap.emplace(Far ? -bound : bound, e, -(kk + 1));
+                        }
+                    }
+                    return 0;
                 });
-                best.insert(pos, item);
-                if ( static_cast<int>(best.size()) > k )
-                {
-                    best.pop_back();
-                }
             }
         }
         else
@@ -390,6 +463,7 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
         return bd == out.distance && out.index_a >= 0 && lp >= std::make_pair(out.index_a, out.index_b);
     };
 
+    std::vector<std::tuple<double, int, int>> candidates; // object pairs of one leaf pair
     // (key, least pair, a, b): among equal keys the smallest pairs come first.
     using Entry = std::tuple<double, int, int, int, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> heap;
@@ -416,20 +490,9 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
         const int b = std::get<4>(top);
         const bool a_leaf = HA.is_leaf(a);
         const bool b_leaf = HB.is_leaf(b);
-        if ( Self && a == b )
+        // Ranks one object pair against the best so far.
+        auto rank_pair = [&]( int ia, int ib )
         {
-            if ( !a_leaf ) // pairs within one subtree: both halves, and across
-            {
-                push(HA.left_child(a), HA.left_child(a));
-                push(HA.right_child(a), HA.right_child(a));
-                push(HA.left_child(a), HA.right_child(a));
-            }
-            continue;
-        }
-        if ( a_leaf && b_leaf )
-        {
-            int ia = HA.external_index(a);
-            int ib = HB.external_index(b);
             if ( Self && ib < ia )
             {
                 std::swap(ia, ib);
@@ -445,6 +508,85 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
                 out.index_b  = ib;
                 out.distance = dist;
             }
+        };
+        // Ranks the object pairs of two leaf nodes (of one, if diag). With
+        // several pairs, each gets a cheap bound from the objects' boxes and
+        // center line; pairs are then ranked in order of their bounds until
+        // the bound passes the best distance.
+        auto rank_leaf_pairs = [&]( int na_node, int nb_node, bool diag )
+        {
+            const std::pair<int, int> ra = HA.leaf_range(na_node);
+            const std::pair<int, int> rb = HB.leaf_range(nb_node);
+            const int na = ra.second - ra.first;
+            const int nb = rb.second - rb.first;
+            if ( Far || (na == 1 && nb == 1) )
+            {
+                for ( int i = ra.first; i < ra.second; ++i )
+                {
+                    for ( int j = (diag ? i + 1 : rb.first); j < rb.second; ++j )
+                    {
+                        rank_pair(HA.object_at(i), HB.object_at(j));
+                    }
+                }
+                return;
+            }
+            candidates.clear();
+            for ( int i = ra.first; i < ra.second; ++i )
+            {
+                const int ia = HA.object_at(i);
+                A.with_leaf_ref(ia, [&]( const auto& ref_a )
+                {
+                    for ( int j = (diag ? i + 1 : rb.first); j < rb.second; ++j )
+                    {
+                        const int ib = HB.object_at(j);
+                        const double bd = B.with_leaf_ref(ib, [&]( const auto& ref_b )
+                        {
+                            return object_pair_bound(ref_a, ref_b);
+                        });
+                        const std::pair<int, int> lp = Self ? std::make_pair(std::min(ia, ib), std::max(ia, ib))
+                                                            : std::make_pair(ia, ib);
+                        if ( !prunable(bd, lp) )
+                        {
+                            candidates.emplace_back(bd, ia, ib);
+                        }
+                    }
+                    return 0;
+                });
+            }
+            std::sort(candidates.begin(), candidates.end());
+            for ( const std::tuple<double, int, int>& c : candidates )
+            {
+                const int ia = std::get<1>(c), ib = std::get<2>(c);
+                const std::pair<int, int> lp = Self ? std::make_pair(std::min(ia, ib), std::max(ia, ib))
+                                                    : std::make_pair(ia, ib);
+                if ( prunable(std::get<0>(c), lp) )
+                {
+                    if ( std::get<0>(c) > out.distance )
+                    {
+                        break; // the rest are farther
+                    }
+                    continue;
+                }
+                rank_pair(ia, ib);
+            }
+        };
+        if ( Self && a == b )
+        {
+            if ( !a_leaf ) // pairs within one subtree: both halves, and across
+            {
+                push(HA.left_child(a), HA.left_child(a));
+                push(HA.right_child(a), HA.right_child(a));
+                push(HA.left_child(a), HA.right_child(a));
+            }
+            else // pairs within one leaf node
+            {
+                rank_leaf_pairs(a, a, true);
+            }
+            continue;
+        }
+        if ( a_leaf && b_leaf )
+        {
+            rank_leaf_pairs(a, b, false);
             continue;
         }
         const double size_a = a_leaf ? -1.0 : HA.node_measure(a);

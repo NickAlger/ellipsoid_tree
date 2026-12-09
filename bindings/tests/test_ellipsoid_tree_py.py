@@ -131,7 +131,8 @@ def test_every_tree_class_matches_brute_force(family, kind):
 
     # Build options never change results
     for options in ({"fit": "from_children", "precompute": False, "num_threads": 1},
-                    {"shape_iterations": 0}, {"shape_iterations": 60, "fit": "from_children"}):
+                    {"shape_iterations": 0}, {"shape_iterations": 60, "fit": "from_children"},
+                    {"leaf_size": 6}):
         other = build(family, kind, random_objects(kind, 40, d, np.random.default_rng(1)), **options)
         assert sorted(other.collisions(queries[3])) == sorted(tree.collisions(queries[3]))
         assert set(other.self_collision_pairs()) == brute_pairs

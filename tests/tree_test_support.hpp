@@ -208,7 +208,9 @@ inline std::vector<BuildOptions> option_variants()
     std::vector<BuildOptions> out(4);
     out[1].precompute = false;
     out[1].shape_iterations = 0; // cheapest fits: moment matching / box-centered balls
+    out[1].leaf_size = 3;        // leaf nodes with several objects
     out[2].fit = FitMode::from_children;
+    out[2].leaf_size = 16;
     out[3].num_threads = 1;
     out[3].fit = FitMode::from_children;
     out[3].precompute = false;
@@ -220,19 +222,26 @@ inline std::vector<BuildOptions> option_variants()
 template <class FamilyA, class FamilyB>
 void check_all_leaf_pairs( std::mt19937& gen )
 {
-    for ( int d : {2, 3} )
+    // One object per leaf node, and several (different counts in A and B).
+    for ( const std::pair<int, int>& leaf_sizes : {std::make_pair(1, 1), std::make_pair(4, 7)} )
     {
-        for_each_leaf_type([&]( auto tag_a )
+        BuildOptions oa, ob;
+        oa.leaf_size = leaf_sizes.first;
+        ob.leaf_size = leaf_sizes.second;
+        for ( int d : {2, 3} )
         {
-            using LA = decltype(tag_a);
-            const ObjectTree<LA, FamilyA> A(random_objects<LA>(d, 70, gen));
-            for_each_leaf_type([&]( auto tag_b )
+            for_each_leaf_type([&]( auto tag_a )
             {
-                using LB = decltype(tag_b);
-                const ObjectTree<LB, FamilyB> B(random_objects<LB>(d, 60, gen));
-                check_pairs(A, B);
+                using LA = decltype(tag_a);
+                const ObjectTree<LA, FamilyA> A(random_objects<LA>(d, 70, gen), oa);
+                for_each_leaf_type([&]( auto tag_b )
+                {
+                    using LB = decltype(tag_b);
+                    const ObjectTree<LB, FamilyB> B(random_objects<LB>(d, 60, gen), ob);
+                    check_pairs(A, B);
+                });
             });
-        });
+        }
     }
 }
 
