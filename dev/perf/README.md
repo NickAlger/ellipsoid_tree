@@ -212,6 +212,18 @@ rounds, minimum over rounds); `results/c1/` has the raw files.
   location in trees of ellipsoids (2.5x) and simplices (1.4x), where the
   stored leaf box used to reject almost every object, and closest_pair.
 
+  Step 2 at leaf size 1 against step 1 (`ab_s1_vs_s4.txt`,
+  `ab_s4_B1.txt`, 3 rounds; memory is not comparable there: the suite's
+  memory measure changed in between): queries 0.90-0.96 (geometric mean
+  by config), build 0.97-0.98. Focused benchmarks traced the loss to
+  inlining: with the multi-object code in the same functions, GCC stopped
+  inlining e.g. the point-in-simplex kernel into the traversal (point
+  location 1.80 -> 1.89 us). Range queries and closest_pair now have
+  separate instantiations for one and several objects per leaf node;
+  point location is back at 1.81 vs 1.82 us. closest_pair on 1e5
+  ellipsoids stays about 15% slower (20.4 vs 23.7 us; the profiles match
+  function by function).
+
 ## Profiling tools
 
 | File | What it shows |
