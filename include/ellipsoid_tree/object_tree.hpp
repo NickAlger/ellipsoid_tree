@@ -607,6 +607,50 @@ inline bool node_test( const AABBRef&, const AABBRef& )    { return true; }
 inline bool node_test( const SimplexRef&, const AABBRef& ) { return true; }
 inline bool node_test( const AABBRef&, const SimplexRef& ) { return true; }
 
+// Screening the objects of a multi-object leaf node by their own boxes
+// before the exact test (with one object per leaf node, the leaf box
+// already did it). Skipped where the exact test costs about as much as a
+// box test.
+template <class RA, class RB>
+struct box_screen_pays : std::true_type {};
+template <> struct box_screen_pays<PointRef, PointRef> : std::false_type {};
+template <> struct box_screen_pays<PointRef, AABBRef>  : std::false_type {};
+template <> struct box_screen_pays<AABBRef, PointRef>  : std::false_type {};
+template <> struct box_screen_pays<AABBRef, AABBRef>   : std::false_type {};
+template <> struct box_screen_pays<PointRef, BallRef>  : std::false_type {};
+template <> struct box_screen_pays<BallRef, PointRef>  : std::false_type {};
+
+// Does the padded box of view r meet the box [lo, hi]?
+template <class R>
+inline bool object_box_meets( const R& r, const VecRef& lo, const VecRef& hi, double relative_padding )
+{
+    const Eigen::Index d = ref_dim(r);
+    ScratchVec olo(d), ohi(d);
+    ref_box(r, olo.v, ohi.v);
+    pad_box(olo.v, ohi.v, relative_padding);
+    return boxes_overlap(olo.v, ohi.v, lo, hi);
+}
+
+// Exact test of two objects, screened by their boxes when screen is set.
+template <class RA, class RB>
+inline bool screened_kernel( const RA& ra, const RB& rb, bool screen, double relative_padding )
+{
+    if constexpr ( box_screen_pays<RA, RB>::value )
+    {
+        if ( screen )
+        {
+            const Eigen::Index d = ref_dim(rb);
+            ScratchVec blo(d), bhi(d);
+            ref_box(rb, blo.v, bhi.v);
+            if ( !object_box_meets(ra, blo.v, bhi.v, relative_padding) )
+            {
+                return false;
+            }
+        }
+    }
+    return kernel(ra, rb);
+}
+
 } // end namespace detail
 
 
@@ -831,13 +875,14 @@ public:
     {
         return detail::collect_pairs_parallel<true, std::pair<int, int>>(bvh_, bvh_,
             [&]( int a, int b ) { return nodes_might_meet(bvh_, a, bvh_, b); },
-            [&]( int ia, int ib, std::vector<std::pair<int, int>>& sink )
+            [&, screen = bvh_.options().leaf_size > 1,
+                pad = bvh_.options().relative_padding]( int ia, int ib, std::vector<std::pair<int, int>>& sink )
             {
                 const int ii = std::min(ia, ib);
                 const int jj = std::max(ia, ib);
                 const bool hit = with_leaf_ref(ii, [&]( const auto& ra )
                 {
-                    return with_leaf_ref(jj, [&]( const auto& rb ) { return detail::kernel(ra, rb); });
+                    return with_leaf_ref(jj, [&]( const auto& rb ) { return detail::screened_kernel(ra, rb, screen, pad); });
                 });
                 if ( hit )
                 {
@@ -960,9 +1005,19 @@ private:
                     }
                     return bvh_.with_node_volume(b, [&]( const auto& nr ) { return detail::node_test(qr, nr); });
                 },
-                [&]( int e )
+                [&, screen = bvh_.options().leaf_size > 1]( int e )
                 {
-                    const bool hit = with_leaf_ref(e, [&]( const auto& lr ) { return detail::kernel(qr, lr); });
+                    const bool hit = with_leaf_ref(e, [&]( const auto& lr )
+                    {
+                        if constexpr ( detail::box_screen_pays<std::decay_t<decltype(qr)>, std::decay_t<decltype(lr)>>::value )
+                        {
+                            if ( screen && !detail::object_box_meets(lr, pq.lo, pq.hi, bvh_.options().relative_padding) )
+                            {
+                                return false;
+                            }
+                        }
+                        return detail::kernel(qr, lr);
+                    });
                     return hit ? on_hit(e) : true;
                 });
             return 0;
@@ -1035,11 +1090,13 @@ std::vector<std::pair<int, int>> collision_pairs( const ObjectTree<LA, VA>& A, c
 {
     return detail::collect_pairs_parallel<false, std::pair<int, int>>(A.bvh(), B.bvh(),
         [&]( int a, int b ) { return ObjectTree<LA, VA>::nodes_might_meet(A.bvh(), a, B.bvh(), b); },
-        [&]( int ia, int ib, std::vector<std::pair<int, int>>& sink )
+        [&, screen = A.bvh().options().leaf_size > 1 || B.bvh().options().leaf_size > 1,
+            pad = std::max(A.bvh().options().relative_padding, B.bvh().options().relative_padding)]
+        ( int ia, int ib, std::vector<std::pair<int, int>>& sink )
         {
             const bool hit = A.with_leaf_ref(ia, [&]( const auto& ra )
             {
-                return B.with_leaf_ref(ib, [&]( const auto& rb ) { return detail::kernel(ra, rb); });
+                return B.with_leaf_ref(ib, [&]( const auto& rb ) { return detail::screened_kernel(ra, rb, screen, pad); });
             });
             if ( hit )
             {
