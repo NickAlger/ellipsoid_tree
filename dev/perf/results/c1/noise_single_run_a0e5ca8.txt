@@ -1,0 +1,850 @@
+op=build family=AABB leaf=Point d=1 N=100000 value=0.0344362 unit=s
+op=memory family=AABB leaf=Point d=1 N=100000 value=44.0442 unit=B/object
+op=collide_point family=AABB leaf=Point d=1 N=100000 value=0.488606 unit=us/query hits=0.000000
+op=collide_box family=AABB leaf=Point d=1 N=100000 value=0.704273 unit=us/query hits=1.970350
+op=collide_ball family=AABB leaf=Point d=1 N=100000 value=0.813145 unit=us/query hits=1.970350
+op=collide_ellipsoid family=AABB leaf=Point d=1 N=100000 value=3.85941 unit=us/query hits=1.993050
+op=collide_simplex family=AABB leaf=Point d=1 N=100000 value=0.890319 unit=us/query hits=1.073200
+op=self_pairs family=AABB leaf=Point d=1 N=100000 value=0.00276905 unit=s pairs=0
+op=pairs_point family=AABB leaf=Point d=1 N=100000 value=0.0165507 unit=s pairs=0
+op=pairs_box family=AABB leaf=Point d=1 N=100000 value=0.0437224 unit=s pairs=198890
+op=pairs_ball family=AABB leaf=Point d=1 N=100000 value=0.0436404 unit=s pairs=198890
+op=pairs_ellipsoid family=AABB leaf=Point d=1 N=100000 value=0.0506384 unit=s pairs=199756
+op=pairs_simplex family=AABB leaf=Point d=1 N=100000 value=0.0338509 unit=s pairs=100000
+op=closest_point family=AABB leaf=Point d=1 N=100000 value=1.30925 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Point d=1 N=100000 value=2.74814 unit=us/query
+op=knn10 family=AABB leaf=Point d=1 N=100000 value=3.9262 unit=us/query
+op=closest_pair family=AABB leaf=Point d=1 N=100000 value=0.0754832 unit=s
+op=build family=AABB leaf=AABB d=1 N=100000 value=0.0439264 unit=s
+op=memory family=AABB leaf=AABB d=1 N=100000 value=8.04384 unit=B/object
+op=collide_point family=AABB leaf=AABB d=1 N=100000 value=0.723652 unit=us/query hits=1.964400
+op=collide_box family=AABB leaf=AABB d=1 N=100000 value=0.667734 unit=us/query hits=3.957200
+op=collide_ball family=AABB leaf=AABB d=1 N=100000 value=1.35465 unit=us/query hits=3.957200
+op=collide_ellipsoid family=AABB leaf=AABB d=1 N=100000 value=4.95255 unit=us/query hits=3.983100
+op=collide_simplex family=AABB leaf=AABB d=1 N=100000 value=1.76302 unit=us/query hits=3.065400
+op=self_pairs family=AABB leaf=AABB d=1 N=100000 value=0.0268839 unit=s pairs=200059
+op=pairs_point family=AABB leaf=AABB d=1 N=100000 value=0.0511214 unit=s pairs=199442
+op=pairs_box family=AABB leaf=AABB d=1 N=100000 value=0.0690602 unit=s pairs=399136
+op=pairs_ball family=AABB leaf=AABB d=1 N=100000 value=0.0638691 unit=s pairs=399136
+op=pairs_ellipsoid family=AABB leaf=AABB d=1 N=100000 value=0.121333 unit=s pairs=399212
+op=pairs_simplex family=AABB leaf=AABB d=1 N=100000 value=0.121203 unit=s pairs=299928
+op=closest_point family=AABB leaf=AABB d=1 N=100000 value=1.36225 unit=us/query
+op=closest_ellipsoid family=AABB leaf=AABB d=1 N=100000 value=4.26809 unit=us/query
+op=knn10 family=AABB leaf=AABB d=1 N=100000 value=4.14605 unit=us/query
+op=closest_pair family=AABB leaf=AABB d=1 N=100000 value=2.6535e-05 unit=s
+op=build family=AABB leaf=Ball d=1 N=100000 value=0.0439019 unit=s
+op=memory family=AABB leaf=Ball d=1 N=100000 value=48.0442 unit=B/object
+op=collide_point family=AABB leaf=Ball d=1 N=100000 value=0.761192 unit=us/query hits=1.964400
+op=collide_box family=AABB leaf=Ball d=1 N=100000 value=0.986023 unit=us/query hits=3.957200
+op=collide_ball family=AABB leaf=Ball d=1 N=100000 value=1.33732 unit=us/query hits=3.957200
+op=collide_ellipsoid family=AABB leaf=Ball d=1 N=100000 value=7.53959 unit=us/query hits=3.983100
+op=collide_simplex family=AABB leaf=Ball d=1 N=100000 value=1.56691 unit=us/query hits=3.065400
+op=self_pairs family=AABB leaf=Ball d=1 N=100000 value=0.0220453 unit=s pairs=200059
+op=pairs_point family=AABB leaf=Ball d=1 N=100000 value=0.0426253 unit=s pairs=199442
+op=pairs_box family=AABB leaf=Ball d=1 N=100000 value=0.056358 unit=s pairs=399136
+op=pairs_ball family=AABB leaf=Ball d=1 N=100000 value=0.0615161 unit=s pairs=399136
+op=pairs_ellipsoid family=AABB leaf=Ball d=1 N=100000 value=0.116595 unit=s pairs=399212
+op=pairs_simplex family=AABB leaf=Ball d=1 N=100000 value=0.129895 unit=s pairs=299928
+op=closest_point family=AABB leaf=Ball d=1 N=100000 value=1.51368 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Ball d=1 N=100000 value=3.09906 unit=us/query
+op=knn10 family=AABB leaf=Ball d=1 N=100000 value=4.95024 unit=us/query
+op=closest_pair family=AABB leaf=Ball d=1 N=100000 value=2.7896e-05 unit=s
+op=build family=AABB leaf=Ellipsoid d=1 N=100000 value=0.0608265 unit=s
+op=memory family=AABB leaf=Ellipsoid d=1 N=100000 value=8.04304 unit=B/object
+op=collide_point family=AABB leaf=Ellipsoid d=1 N=100000 value=0.613642 unit=us/query hits=1.973350
+op=collide_box family=AABB leaf=Ellipsoid d=1 N=100000 value=1.28596 unit=us/query hits=3.955000
+op=collide_ball family=AABB leaf=Ellipsoid d=1 N=100000 value=1.40079 unit=us/query hits=3.955000
+op=collide_ellipsoid family=AABB leaf=Ellipsoid d=1 N=100000 value=4.01713 unit=us/query hits=3.973300
+op=collide_simplex family=AABB leaf=Ellipsoid d=1 N=100000 value=1.95202 unit=us/query hits=3.059650
+op=self_pairs family=AABB leaf=Ellipsoid d=1 N=100000 value=0.0491768 unit=s pairs=200078
+op=pairs_point family=AABB leaf=Ellipsoid d=1 N=100000 value=0.0783892 unit=s pairs=199845
+op=pairs_box family=AABB leaf=Ellipsoid d=1 N=100000 value=0.194637 unit=s pairs=399453
+op=pairs_ball family=AABB leaf=Ellipsoid d=1 N=100000 value=0.180423 unit=s pairs=399453
+op=pairs_ellipsoid family=AABB leaf=Ellipsoid d=1 N=100000 value=0.103063 unit=s pairs=400033
+op=pairs_simplex family=AABB leaf=Ellipsoid d=1 N=100000 value=0.198548 unit=s pairs=299865
+op=closest_point family=AABB leaf=Ellipsoid d=1 N=100000 value=1.34519 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Ellipsoid d=1 N=100000 value=3.74929 unit=us/query
+op=knn10 family=AABB leaf=Ellipsoid d=1 N=100000 value=9.31186 unit=us/query
+op=closest_pair family=AABB leaf=Ellipsoid d=1 N=100000 value=4.2791e-05 unit=s
+op=build family=AABB leaf=Simplex d=1 N=100000 value=0.0680182 unit=s
+op=memory family=AABB leaf=Simplex d=1 N=100000 value=84.0434 unit=B/object
+op=collide_point family=AABB leaf=Simplex d=1 N=100000 value=0.484744 unit=us/query hits=1.000000
+op=collide_box family=AABB leaf=Simplex d=1 N=100000 value=1.27998 unit=us/query hits=2.993250
+op=collide_ball family=AABB leaf=Simplex d=1 N=100000 value=1.75341 unit=us/query hits=2.993250
+op=collide_ellipsoid family=AABB leaf=Simplex d=1 N=100000 value=5.33486 unit=us/query hits=2.999000
+op=collide_simplex family=AABB leaf=Simplex d=1 N=100000 value=1.07413 unit=us/query hits=2.066200
+op=self_pairs family=AABB leaf=Simplex d=1 N=100000 value=0.0452366 unit=s pairs=99999
+op=pairs_point family=AABB leaf=Simplex d=1 N=100000 value=0.0432546 unit=s pairs=100000
+op=pairs_box family=AABB leaf=Simplex d=1 N=100000 value=0.120009 unit=s pairs=299633
+op=pairs_ball family=AABB leaf=Simplex d=1 N=100000 value=0.134051 unit=s pairs=299633
+op=pairs_ellipsoid family=AABB leaf=Simplex d=1 N=100000 value=0.18464 unit=s pairs=299970
+op=pairs_simplex family=AABB leaf=Simplex d=1 N=100000 value=0.0966759 unit=s pairs=199999
+op=closest_point family=AABB leaf=Simplex d=1 N=100000 value=1.29974 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Simplex d=1 N=100000 value=4.51064 unit=us/query
+op=knn10 family=AABB leaf=Simplex d=1 N=100000 value=8.15324 unit=us/query
+op=closest_pair family=AABB leaf=Simplex d=1 N=100000 value=4.1781e-05 unit=s
+op=build family=Ball leaf=Point d=1 N=100000 value=0.0366456 unit=s
+op=memory family=Ball leaf=Point d=1 N=100000 value=76.0442 unit=B/object
+op=collide_point family=Ball leaf=Point d=1 N=100000 value=0.423982 unit=us/query hits=0.000000
+op=collide_box family=Ball leaf=Point d=1 N=100000 value=0.933033 unit=us/query hits=1.970350
+op=collide_ball family=Ball leaf=Point d=1 N=100000 value=0.962893 unit=us/query hits=1.970350
+op=collide_ellipsoid family=Ball leaf=Point d=1 N=100000 value=5.5077 unit=us/query hits=1.993050
+op=collide_simplex family=Ball leaf=Point d=1 N=100000 value=4.74342 unit=us/query hits=1.073200
+op=self_pairs family=Ball leaf=Point d=1 N=100000 value=0.00265762 unit=s pairs=0
+op=pairs_point family=Ball leaf=Point d=1 N=100000 value=0.0228959 unit=s pairs=0
+op=pairs_box family=Ball leaf=Point d=1 N=100000 value=0.0465542 unit=s pairs=198890
+op=pairs_ball family=Ball leaf=Point d=1 N=100000 value=0.046172 unit=s pairs=198890
+op=pairs_ellipsoid family=Ball leaf=Point d=1 N=100000 value=0.0534854 unit=s pairs=199756
+op=pairs_simplex family=Ball leaf=Point d=1 N=100000 value=0.0370362 unit=s pairs=100000
+op=closest_point family=Ball leaf=Point d=1 N=100000 value=2.22428 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Point d=1 N=100000 value=2.8659 unit=us/query
+op=knn10 family=Ball leaf=Point d=1 N=100000 value=5.50269 unit=us/query
+op=closest_pair family=Ball leaf=Point d=1 N=100000 value=0.0972269 unit=s
+op=build family=Ball leaf=AABB d=1 N=100000 value=0.0703364 unit=s
+op=memory family=Ball leaf=AABB d=1 N=100000 value=40.0438 unit=B/object
+op=collide_point family=Ball leaf=AABB d=1 N=100000 value=0.734277 unit=us/query hits=1.964400
+op=collide_box family=Ball leaf=AABB d=1 N=100000 value=1.31373 unit=us/query hits=3.957200
+op=collide_ball family=Ball leaf=AABB d=1 N=100000 value=1.26496 unit=us/query hits=3.957200
+op=collide_ellipsoid family=Ball leaf=AABB d=1 N=100000 value=6.93648 unit=us/query hits=3.983100
+op=collide_simplex family=Ball leaf=AABB d=1 N=100000 value=5.84477 unit=us/query hits=3.065400
+op=self_pairs family=Ball leaf=AABB d=1 N=100000 value=0.0274213 unit=s pairs=200059
+op=pairs_point family=Ball leaf=AABB d=1 N=100000 value=0.0433953 unit=s pairs=199442
+op=pairs_box family=Ball leaf=AABB d=1 N=100000 value=0.0654717 unit=s pairs=399136
+op=pairs_ball family=Ball leaf=AABB d=1 N=100000 value=0.058563 unit=s pairs=399136
+op=pairs_ellipsoid family=Ball leaf=AABB d=1 N=100000 value=0.117757 unit=s pairs=399212
+op=pairs_simplex family=Ball leaf=AABB d=1 N=100000 value=0.118211 unit=s pairs=299928
+op=closest_point family=Ball leaf=AABB d=1 N=100000 value=2.29936 unit=us/query
+op=closest_ellipsoid family=Ball leaf=AABB d=1 N=100000 value=4.28987 unit=us/query
+op=knn10 family=Ball leaf=AABB d=1 N=100000 value=5.82143 unit=us/query
+op=closest_pair family=Ball leaf=AABB d=1 N=100000 value=0.000215931 unit=s
+op=build family=Ball leaf=Ball d=1 N=100000 value=0.0423024 unit=s
+op=memory family=Ball leaf=Ball d=1 N=100000 value=80.0442 unit=B/object
+op=collide_point family=Ball leaf=Ball d=1 N=100000 value=0.549678 unit=us/query hits=1.964400
+op=collide_box family=Ball leaf=Ball d=1 N=100000 value=0.967956 unit=us/query hits=3.957200
+op=collide_ball family=Ball leaf=Ball d=1 N=100000 value=0.619791 unit=us/query hits=3.957200
+op=collide_ellipsoid family=Ball leaf=Ball d=1 N=100000 value=6.4302 unit=us/query hits=3.983100
+op=collide_simplex family=Ball leaf=Ball d=1 N=100000 value=5.34242 unit=us/query hits=3.065400
+op=self_pairs family=Ball leaf=Ball d=1 N=100000 value=0.0254658 unit=s pairs=200059
+op=pairs_point family=Ball leaf=Ball d=1 N=100000 value=0.0429039 unit=s pairs=199442
+op=pairs_box family=Ball leaf=Ball d=1 N=100000 value=0.0608419 unit=s pairs=399136
+op=pairs_ball family=Ball leaf=Ball d=1 N=100000 value=0.058809 unit=s pairs=399136
+op=pairs_ellipsoid family=Ball leaf=Ball d=1 N=100000 value=0.10351 unit=s pairs=399212
+op=pairs_simplex family=Ball leaf=Ball d=1 N=100000 value=0.120338 unit=s pairs=299928
+op=closest_point family=Ball leaf=Ball d=1 N=100000 value=2.32452 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Ball d=1 N=100000 value=3.20582 unit=us/query
+op=knn10 family=Ball leaf=Ball d=1 N=100000 value=6.64358 unit=us/query
+op=closest_pair family=Ball leaf=Ball d=1 N=100000 value=2.7214e-05 unit=s
+op=build family=Ball leaf=Ellipsoid d=1 N=100000 value=0.0642796 unit=s
+op=memory family=Ball leaf=Ellipsoid d=1 N=100000 value=40.043 unit=B/object
+op=collide_point family=Ball leaf=Ellipsoid d=1 N=100000 value=0.603526 unit=us/query hits=1.973350
+op=collide_box family=Ball leaf=Ellipsoid d=1 N=100000 value=1.58116 unit=us/query hits=3.955000
+op=collide_ball family=Ball leaf=Ellipsoid d=1 N=100000 value=1.26945 unit=us/query hits=3.955000
+op=collide_ellipsoid family=Ball leaf=Ellipsoid d=1 N=100000 value=6.02937 unit=us/query hits=3.973300
+op=collide_simplex family=Ball leaf=Ellipsoid d=1 N=100000 value=5.79852 unit=us/query hits=3.059650
+op=self_pairs family=Ball leaf=Ellipsoid d=1 N=100000 value=0.0288614 unit=s pairs=200078
+op=pairs_point family=Ball leaf=Ellipsoid d=1 N=100000 value=0.0515641 unit=s pairs=199845
+op=pairs_box family=Ball leaf=Ellipsoid d=1 N=100000 value=0.146843 unit=s pairs=399453
+op=pairs_ball family=Ball leaf=Ellipsoid d=1 N=100000 value=0.106446 unit=s pairs=399453
+op=pairs_ellipsoid family=Ball leaf=Ellipsoid d=1 N=100000 value=0.0735975 unit=s pairs=400033
+op=pairs_simplex family=Ball leaf=Ellipsoid d=1 N=100000 value=0.202045 unit=s pairs=299865
+op=closest_point family=Ball leaf=Ellipsoid d=1 N=100000 value=3.31048 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Ellipsoid d=1 N=100000 value=3.90699 unit=us/query
+op=knn10 family=Ball leaf=Ellipsoid d=1 N=100000 value=13.7415 unit=us/query
+op=closest_pair family=Ball leaf=Ellipsoid d=1 N=100000 value=4.2771e-05 unit=s
+op=build family=Ball leaf=Simplex d=1 N=100000 value=0.0767129 unit=s
+op=memory family=Ball leaf=Simplex d=1 N=100000 value=116.043 unit=B/object
+op=collide_point family=Ball leaf=Simplex d=1 N=100000 value=0.833709 unit=us/query hits=1.000000
+op=collide_box family=Ball leaf=Simplex d=1 N=100000 value=1.54685 unit=us/query hits=2.993250
+op=collide_ball family=Ball leaf=Simplex d=1 N=100000 value=1.62114 unit=us/query hits=2.993250
+op=collide_ellipsoid family=Ball leaf=Simplex d=1 N=100000 value=7.08429 unit=us/query hits=2.999000
+op=collide_simplex family=Ball leaf=Simplex d=1 N=100000 value=5.14248 unit=us/query hits=2.066200
+op=self_pairs family=Ball leaf=Simplex d=1 N=100000 value=0.0448519 unit=s pairs=99999
+op=pairs_point family=Ball leaf=Simplex d=1 N=100000 value=0.0374674 unit=s pairs=100000
+op=pairs_box family=Ball leaf=Simplex d=1 N=100000 value=0.115653 unit=s pairs=299633
+op=pairs_ball family=Ball leaf=Simplex d=1 N=100000 value=0.118338 unit=s pairs=299633
+op=pairs_ellipsoid family=Ball leaf=Simplex d=1 N=100000 value=0.186129 unit=s pairs=299970
+op=pairs_simplex family=Ball leaf=Simplex d=1 N=100000 value=0.083401 unit=s pairs=199999
+op=closest_point family=Ball leaf=Simplex d=1 N=100000 value=2.0698 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Simplex d=1 N=100000 value=4.54225 unit=us/query
+op=knn10 family=Ball leaf=Simplex d=1 N=100000 value=9.61811 unit=us/query
+op=closest_pair family=Ball leaf=Simplex d=1 N=100000 value=3.8499e-05 unit=s
+op=build family=Ellipsoid leaf=Point d=1 N=100000 value=0.0429311 unit=s
+op=memory family=Ellipsoid leaf=Point d=1 N=100000 value=92.0442 unit=B/object
+op=collide_point family=Ellipsoid leaf=Point d=1 N=100000 value=0.898902 unit=us/query hits=0.000000
+op=collide_box family=Ellipsoid leaf=Point d=1 N=100000 value=3.92169 unit=us/query hits=1.970350
+op=collide_ball family=Ellipsoid leaf=Point d=1 N=100000 value=2.03799 unit=us/query hits=1.970350
+op=collide_ellipsoid family=Ellipsoid leaf=Point d=1 N=100000 value=1.63157 unit=us/query hits=1.993050
+op=collide_simplex family=Ellipsoid leaf=Point d=1 N=100000 value=6.78612 unit=us/query hits=1.073200
+op=self_pairs family=Ellipsoid leaf=Point d=1 N=100000 value=0.00285372 unit=s pairs=0
+op=pairs_point family=Ellipsoid leaf=Point d=1 N=100000 value=0.0342017 unit=s pairs=0
+op=pairs_box family=Ellipsoid leaf=Point d=1 N=100000 value=0.0672226 unit=s pairs=198890
+op=pairs_ball family=Ellipsoid leaf=Point d=1 N=100000 value=0.0662371 unit=s pairs=198890
+op=pairs_ellipsoid family=Ellipsoid leaf=Point d=1 N=100000 value=0.0756769 unit=s pairs=199756
+op=pairs_simplex family=Ellipsoid leaf=Point d=1 N=100000 value=0.0573135 unit=s pairs=100000
+op=closest_point family=Ellipsoid leaf=Point d=1 N=100000 value=2.55549 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Point d=1 N=100000 value=3.17756 unit=us/query
+op=knn10 family=Ellipsoid leaf=Point d=1 N=100000 value=5.86219 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Point d=1 N=100000 value=0.110084 unit=s
+op=build family=Ellipsoid leaf=AABB d=1 N=100000 value=0.0504643 unit=s
+op=memory family=Ellipsoid leaf=AABB d=1 N=100000 value=56.0438 unit=B/object
+op=collide_point family=Ellipsoid leaf=AABB d=1 N=100000 value=1.137 unit=us/query hits=1.964400
+op=collide_box family=Ellipsoid leaf=AABB d=1 N=100000 value=3.88302 unit=us/query hits=3.957200
+op=collide_ball family=Ellipsoid leaf=AABB d=1 N=100000 value=1.6223 unit=us/query hits=3.957200
+op=collide_ellipsoid family=Ellipsoid leaf=AABB d=1 N=100000 value=2.27758 unit=us/query hits=3.983100
+op=collide_simplex family=Ellipsoid leaf=AABB d=1 N=100000 value=8.20824 unit=us/query hits=3.065400
+op=self_pairs family=Ellipsoid leaf=AABB d=1 N=100000 value=0.0379909 unit=s pairs=200059
+op=pairs_point family=Ellipsoid leaf=AABB d=1 N=100000 value=0.0648293 unit=s pairs=199442
+op=pairs_box family=Ellipsoid leaf=AABB d=1 N=100000 value=0.0983683 unit=s pairs=399136
+op=pairs_ball family=Ellipsoid leaf=AABB d=1 N=100000 value=0.0936177 unit=s pairs=399136
+op=pairs_ellipsoid family=Ellipsoid leaf=AABB d=1 N=100000 value=0.137239 unit=s pairs=399212
+op=pairs_simplex family=Ellipsoid leaf=AABB d=1 N=100000 value=0.139178 unit=s pairs=299928
+op=closest_point family=Ellipsoid leaf=AABB d=1 N=100000 value=2.59098 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=AABB d=1 N=100000 value=4.91113 unit=us/query
+op=knn10 family=Ellipsoid leaf=AABB d=1 N=100000 value=6.34076 unit=us/query
+op=closest_pair family=Ellipsoid leaf=AABB d=1 N=100000 value=7.4366e-05 unit=s
+op=build family=Ellipsoid leaf=Ball d=1 N=100000 value=0.0494993 unit=s
+op=memory family=Ellipsoid leaf=Ball d=1 N=100000 value=96.0442 unit=B/object
+op=collide_point family=Ellipsoid leaf=Ball d=1 N=100000 value=1.12955 unit=us/query hits=1.964400
+op=collide_box family=Ellipsoid leaf=Ball d=1 N=100000 value=3.86203 unit=us/query hits=3.957200
+op=collide_ball family=Ellipsoid leaf=Ball d=1 N=100000 value=1.47963 unit=us/query hits=3.957200
+op=collide_ellipsoid family=Ellipsoid leaf=Ball d=1 N=100000 value=2.47222 unit=us/query hits=3.983100
+op=collide_simplex family=Ellipsoid leaf=Ball d=1 N=100000 value=8.53143 unit=us/query hits=3.065400
+op=self_pairs family=Ellipsoid leaf=Ball d=1 N=100000 value=0.0355814 unit=s pairs=200059
+op=pairs_point family=Ellipsoid leaf=Ball d=1 N=100000 value=0.0635953 unit=s pairs=199442
+op=pairs_box family=Ellipsoid leaf=Ball d=1 N=100000 value=0.0899492 unit=s pairs=399136
+op=pairs_ball family=Ellipsoid leaf=Ball d=1 N=100000 value=0.089782 unit=s pairs=399136
+op=pairs_ellipsoid family=Ellipsoid leaf=Ball d=1 N=100000 value=0.133385 unit=s pairs=399212
+op=pairs_simplex family=Ellipsoid leaf=Ball d=1 N=100000 value=0.149072 unit=s pairs=299928
+op=closest_point family=Ellipsoid leaf=Ball d=1 N=100000 value=2.75915 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Ball d=1 N=100000 value=4.11521 unit=us/query
+op=knn10 family=Ellipsoid leaf=Ball d=1 N=100000 value=7.69909 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Ball d=1 N=100000 value=3.4869e-05 unit=s
+op=build family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=0.0716688 unit=s
+op=memory family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=56.043 unit=B/object
+op=collide_point family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=0.972289 unit=us/query hits=1.973350
+op=collide_box family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=4.56725 unit=us/query hits=3.955000
+op=collide_ball family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=2.21566 unit=us/query hits=3.955000
+op=collide_ellipsoid family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=1.75204 unit=us/query hits=3.973300
+op=collide_simplex family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=9.00625 unit=us/query hits=3.059650
+op=self_pairs family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=0.0428343 unit=s pairs=200078
+op=pairs_point family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=0.0808491 unit=s pairs=199845
+op=pairs_box family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=0.147369 unit=s pairs=399453
+op=pairs_ball family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=0.148389 unit=s pairs=399453
+op=pairs_ellipsoid family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=0.0953171 unit=s pairs=400033
+op=pairs_simplex family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=0.199147 unit=s pairs=299865
+op=closest_point family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=2.65116 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=4.78766 unit=us/query
+op=knn10 family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=12.0255 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Ellipsoid d=1 N=100000 value=5.0524e-05 unit=s
+op=build family=Ellipsoid leaf=Simplex d=1 N=100000 value=0.066364 unit=s
+op=memory family=Ellipsoid leaf=Simplex d=1 N=100000 value=132.043 unit=B/object
+op=collide_point family=Ellipsoid leaf=Simplex d=1 N=100000 value=0.836166 unit=us/query hits=1.000000
+op=collide_box family=Ellipsoid leaf=Simplex d=1 N=100000 value=4.65528 unit=us/query hits=2.993250
+op=collide_ball family=Ellipsoid leaf=Simplex d=1 N=100000 value=2.44387 unit=us/query hits=2.993250
+op=collide_ellipsoid family=Ellipsoid leaf=Simplex d=1 N=100000 value=2.64614 unit=us/query hits=2.999000
+op=collide_simplex family=Ellipsoid leaf=Simplex d=1 N=100000 value=7.74402 unit=us/query hits=2.066200
+op=self_pairs family=Ellipsoid leaf=Simplex d=1 N=100000 value=0.0518231 unit=s pairs=99999
+op=pairs_point family=Ellipsoid leaf=Simplex d=1 N=100000 value=0.0587215 unit=s pairs=100000
+op=pairs_box family=Ellipsoid leaf=Simplex d=1 N=100000 value=0.147643 unit=s pairs=299633
+op=pairs_ball family=Ellipsoid leaf=Simplex d=1 N=100000 value=0.215372 unit=s pairs=299633
+op=pairs_ellipsoid family=Ellipsoid leaf=Simplex d=1 N=100000 value=0.189411 unit=s pairs=299970
+op=pairs_simplex family=Ellipsoid leaf=Simplex d=1 N=100000 value=0.107844 unit=s pairs=199999
+op=closest_point family=Ellipsoid leaf=Simplex d=1 N=100000 value=2.46435 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Simplex d=1 N=100000 value=4.9801 unit=us/query
+op=knn10 family=Ellipsoid leaf=Simplex d=1 N=100000 value=10.3015 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Simplex d=1 N=100000 value=4.8181e-05 unit=s
+op=build family=AABB leaf=Point d=2 N=100000 value=0.0544806 unit=s
+op=memory family=AABB leaf=Point d=2 N=100000 value=84.0443 unit=B/object
+op=collide_point family=AABB leaf=Point d=2 N=100000 value=0.557923 unit=us/query hits=0.000000
+op=collide_box family=AABB leaf=Point d=2 N=100000 value=1.01861 unit=us/query hits=3.982450
+op=collide_ball family=AABB leaf=Point d=2 N=100000 value=1.26349 unit=us/query hits=3.477800
+op=collide_ellipsoid family=AABB leaf=Point d=2 N=100000 value=6.20697 unit=us/query hits=3.155550
+op=collide_simplex family=AABB leaf=Point d=2 N=100000 value=2.103 unit=us/query hits=0.775800
+op=self_pairs family=AABB leaf=Point d=2 N=100000 value=0.00333547 unit=s pairs=0
+op=pairs_point family=AABB leaf=Point d=2 N=100000 value=0.0208697 unit=s pairs=0
+op=pairs_box family=AABB leaf=Point d=2 N=100000 value=0.103841 unit=s pairs=396997
+op=pairs_ball family=AABB leaf=Point d=2 N=100000 value=0.110463 unit=s pairs=349892
+op=pairs_ellipsoid family=AABB leaf=Point d=2 N=100000 value=0.122584 unit=s pairs=313370
+op=pairs_simplex family=AABB leaf=Point d=2 N=100000 value=0.0807648 unit=s pairs=100000
+op=closest_point family=AABB leaf=Point d=2 N=100000 value=1.94883 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Point d=2 N=100000 value=4.6347 unit=us/query
+op=knn10 family=AABB leaf=Point d=2 N=100000 value=7.13549 unit=us/query
+op=closest_pair family=AABB leaf=Point d=2 N=100000 value=0.125757 unit=s
+op=build family=AABB leaf=AABB d=2 N=100000 value=0.0732345 unit=s
+op=memory family=AABB leaf=AABB d=2 N=100000 value=56.044 unit=B/object
+op=collide_point family=AABB leaf=AABB d=2 N=100000 value=1.3014 unit=us/query hits=3.985350
+op=collide_box family=AABB leaf=AABB d=2 N=100000 value=1.83285 unit=us/query hits=15.849500
+op=collide_ball family=AABB leaf=AABB d=2 N=100000 value=3.36827 unit=us/query hits=15.334100
+op=collide_ellipsoid family=AABB leaf=AABB d=2 N=100000 value=14.5905 unit=us/query hits=15.266450
+op=collide_simplex family=AABB leaf=AABB d=2 N=100000 value=9.89818 unit=us/query hits=11.104100
+op=self_pairs family=AABB leaf=AABB d=2 N=100000 value=0.126137 unit=s pairs=794050
+op=pairs_point family=AABB leaf=AABB d=2 N=100000 value=0.106874 unit=s pairs=397231
+op=pairs_box family=AABB leaf=AABB d=2 N=100000 value=0.248386 unit=s pairs=1587542
+op=pairs_ball family=AABB leaf=AABB d=2 N=100000 value=0.260805 unit=s pairs=1540549
+op=pairs_ellipsoid family=AABB leaf=AABB d=2 N=100000 value=0.587564 unit=s pairs=1515868
+op=pairs_simplex family=AABB leaf=AABB d=2 N=100000 value=0.887394 unit=s pairs=1098455
+op=closest_point family=AABB leaf=AABB d=2 N=100000 value=2.4229 unit=us/query
+op=closest_ellipsoid family=AABB leaf=AABB d=2 N=100000 value=9.02958 unit=us/query
+op=knn10 family=AABB leaf=AABB d=2 N=100000 value=8.33199 unit=us/query
+op=closest_pair family=AABB leaf=AABB d=2 N=100000 value=4.3219e-05 unit=s
+op=build family=AABB leaf=Ball d=2 N=100000 value=0.0621141 unit=s
+op=memory family=AABB leaf=Ball d=2 N=100000 value=88.0443 unit=B/object
+op=collide_point family=AABB leaf=Ball d=2 N=100000 value=1.23795 unit=us/query hits=3.513550
+op=collide_box family=AABB leaf=Ball d=2 N=100000 value=1.83684 unit=us/query hits=15.381350
+op=collide_ball family=AABB leaf=Ball d=2 N=100000 value=2.22105 unit=us/query hits=13.177600
+op=collide_ellipsoid family=AABB leaf=Ball d=2 N=100000 value=14.2722 unit=us/query hits=13.020800
+op=collide_simplex family=AABB leaf=Ball d=2 N=100000 value=6.5556 unit=us/query hits=9.236450
+op=self_pairs family=AABB leaf=Ball d=2 N=100000 value=0.111692 unit=s pairs=661537
+op=pairs_point family=AABB leaf=Ball d=2 N=100000 value=0.105128 unit=s pairs=350487
+op=pairs_box family=AABB leaf=Ball d=2 N=100000 value=0.247059 unit=s pairs=1540745
+op=pairs_ball family=AABB leaf=Ball d=2 N=100000 value=0.230633 unit=s pairs=1323221
+op=pairs_ellipsoid family=AABB leaf=Ball d=2 N=100000 value=0.507028 unit=s pairs=1298505
+op=pairs_simplex family=AABB leaf=Ball d=2 N=100000 value=0.634919 unit=s pairs=936928
+op=closest_point family=AABB leaf=Ball d=2 N=100000 value=2.66911 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Ball d=2 N=100000 value=6.46634 unit=us/query
+op=knn10 family=AABB leaf=Ball d=2 N=100000 value=9.86379 unit=us/query
+op=closest_pair family=AABB leaf=Ball d=2 N=100000 value=4.7072e-05 unit=s
+op=build family=AABB leaf=Ellipsoid d=2 N=100000 value=0.108047 unit=s
+op=memory family=AABB leaf=Ellipsoid d=2 N=100000 value=64.0462 unit=B/object
+op=collide_point family=AABB leaf=Ellipsoid d=2 N=100000 value=1.37144 unit=us/query hits=3.130200
+op=collide_box family=AABB leaf=Ellipsoid d=2 N=100000 value=4.67081 unit=us/query hits=15.150850
+op=collide_ball family=AABB leaf=Ellipsoid d=2 N=100000 value=4.82995 unit=us/query hits=12.905600
+op=collide_ellipsoid family=AABB leaf=Ellipsoid d=2 N=100000 value=13.1011 unit=us/query hits=12.747750
+op=collide_simplex family=AABB leaf=Ellipsoid d=2 N=100000 value=8.70259 unit=us/query hits=8.948750
+op=self_pairs family=AABB leaf=Ellipsoid d=2 N=100000 value=0.248133 unit=s pairs=633663
+op=pairs_point family=AABB leaf=Ellipsoid d=2 N=100000 value=0.11843 unit=s pairs=313642
+op=pairs_box family=AABB leaf=Ellipsoid d=2 N=100000 value=0.564011 unit=s pairs=1515855
+op=pairs_ball family=AABB leaf=Ellipsoid d=2 N=100000 value=0.516697 unit=s pairs=1296489
+op=pairs_ellipsoid family=AABB leaf=Ellipsoid d=2 N=100000 value=0.520007 unit=s pairs=1267516
+op=pairs_simplex family=AABB leaf=Ellipsoid d=2 N=100000 value=0.902497 unit=s pairs=906474
+op=closest_point family=AABB leaf=Ellipsoid d=2 N=100000 value=3.22322 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Ellipsoid d=2 N=100000 value=15.6242 unit=us/query
+op=knn10 family=AABB leaf=Ellipsoid d=2 N=100000 value=16.327 unit=us/query
+op=closest_pair family=AABB leaf=Ellipsoid d=2 N=100000 value=8.7934e-05 unit=s
+op=build family=AABB leaf=Simplex d=2 N=100352 value=0.116207 unit=s
+op=memory family=AABB leaf=Simplex d=2 N=100352 value=156.048 unit=B/object
+op=collide_point family=AABB leaf=Simplex d=2 N=100352 value=0.88838 unit=us/query hits=1.000000
+op=collide_box family=AABB leaf=Simplex d=2 N=100352 value=7.78533 unit=us/query hits=10.957450
+op=collide_ball family=AABB leaf=Simplex d=2 N=100352 value=7.85928 unit=us/query hits=9.298250
+op=collide_ellipsoid family=AABB leaf=Simplex d=2 N=100352 value=17.2157 unit=us/query hits=9.063650
+op=collide_simplex family=AABB leaf=Simplex d=2 N=100352 value=6.00327 unit=us/query hits=5.640300
+op=self_pairs family=AABB leaf=Simplex d=2 N=100352 value=0.396215 unit=s pairs=598533
+op=pairs_point family=AABB leaf=Simplex d=2 N=100352 value=0.0762808 unit=s pairs=100352
+op=pairs_box family=AABB leaf=Simplex d=2 N=100352 value=0.841985 unit=s pairs=1100468
+op=pairs_ball family=AABB leaf=Simplex d=2 N=100352 value=0.65767 unit=s pairs=937901
+op=pairs_ellipsoid family=AABB leaf=Simplex d=2 N=100352 value=0.899175 unit=s pairs=908389
+op=pairs_simplex family=AABB leaf=Simplex d=2 N=100352 value=0.707847 unit=s pairs=578746
+op=closest_point family=AABB leaf=Simplex d=2 N=100352 value=2.65896 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Simplex d=2 N=100352 value=10.8041 unit=us/query
+op=knn10 family=AABB leaf=Simplex d=2 N=100352 value=17.3619 unit=us/query
+op=closest_pair family=AABB leaf=Simplex d=2 N=100352 value=3.5149e-05 unit=s
+op=build family=Ball leaf=Point d=2 N=100000 value=0.255671 unit=s
+op=memory family=Ball leaf=Point d=2 N=100000 value=132.076 unit=B/object
+op=collide_point family=Ball leaf=Point d=2 N=100000 value=0.771878 unit=us/query hits=0.000000
+op=collide_box family=Ball leaf=Point d=2 N=100000 value=2.17974 unit=us/query hits=3.982450
+op=collide_ball family=Ball leaf=Point d=2 N=100000 value=1.78336 unit=us/query hits=3.477800
+op=collide_ellipsoid family=Ball leaf=Point d=2 N=100000 value=8.43688 unit=us/query hits=3.155550
+op=collide_simplex family=Ball leaf=Point d=2 N=100000 value=8.6316 unit=us/query hits=0.775800
+op=self_pairs family=Ball leaf=Point d=2 N=100000 value=0.00332746 unit=s pairs=0
+op=pairs_point family=Ball leaf=Point d=2 N=100000 value=0.0246192 unit=s pairs=0
+op=pairs_box family=Ball leaf=Point d=2 N=100000 value=0.0944276 unit=s pairs=396997
+op=pairs_ball family=Ball leaf=Point d=2 N=100000 value=0.0968834 unit=s pairs=349892
+op=pairs_ellipsoid family=Ball leaf=Point d=2 N=100000 value=0.130684 unit=s pairs=313370
+op=pairs_simplex family=Ball leaf=Point d=2 N=100000 value=0.0932058 unit=s pairs=100000
+op=closest_point family=Ball leaf=Point d=2 N=100000 value=4.19739 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Point d=2 N=100000 value=4.4953 unit=us/query
+op=knn10 family=Ball leaf=Point d=2 N=100000 value=11.1553 unit=us/query
+op=closest_pair family=Ball leaf=Point d=2 N=100000 value=0.136637 unit=s
+op=build family=Ball leaf=AABB d=2 N=100000 value=0.784542 unit=s
+op=memory family=Ball leaf=AABB d=2 N=100000 value=104.076 unit=B/object
+op=collide_point family=Ball leaf=AABB d=2 N=100000 value=1.61297 unit=us/query hits=3.985350
+op=collide_box family=Ball leaf=AABB d=2 N=100000 value=3.42543 unit=us/query hits=15.849500
+op=collide_ball family=Ball leaf=AABB d=2 N=100000 value=2.98791 unit=us/query hits=15.334100
+op=collide_ellipsoid family=Ball leaf=AABB d=2 N=100000 value=23.0549 unit=us/query hits=15.266450
+op=collide_simplex family=Ball leaf=AABB d=2 N=100000 value=24.1125 unit=us/query hits=11.104100
+op=self_pairs family=Ball leaf=AABB d=2 N=100000 value=0.119739 unit=s pairs=794050
+op=pairs_point family=Ball leaf=AABB d=2 N=100000 value=0.0983595 unit=s pairs=397231
+op=pairs_box family=Ball leaf=AABB d=2 N=100000 value=0.223341 unit=s pairs=1587542
+op=pairs_ball family=Ball leaf=AABB d=2 N=100000 value=0.214982 unit=s pairs=1540549
+op=pairs_ellipsoid family=Ball leaf=AABB d=2 N=100000 value=0.584844 unit=s pairs=1515868
+op=pairs_simplex family=Ball leaf=AABB d=2 N=100000 value=0.821958 unit=s pairs=1098455
+op=closest_point family=Ball leaf=AABB d=2 N=100000 value=3.452 unit=us/query
+op=closest_ellipsoid family=Ball leaf=AABB d=2 N=100000 value=8.14972 unit=us/query
+op=knn10 family=Ball leaf=AABB d=2 N=100000 value=10.4888 unit=us/query
+op=closest_pair family=Ball leaf=AABB d=2 N=100000 value=4.0786e-05 unit=s
+op=build family=Ball leaf=Ball d=2 N=100000 value=0.464141 unit=s
+op=memory family=Ball leaf=Ball d=2 N=100000 value=136.084 unit=B/object
+op=collide_point family=Ball leaf=Ball d=2 N=100000 value=0.860892 unit=us/query hits=3.513550
+op=collide_box family=Ball leaf=Ball d=2 N=100000 value=2.17454 unit=us/query hits=15.381350
+op=collide_ball family=Ball leaf=Ball d=2 N=100000 value=1.27083 unit=us/query hits=13.177600
+op=collide_ellipsoid family=Ball leaf=Ball d=2 N=100000 value=14.8467 unit=us/query hits=13.020800
+op=collide_simplex family=Ball leaf=Ball d=2 N=100000 value=18.2471 unit=us/query hits=9.236450
+op=self_pairs family=Ball leaf=Ball d=2 N=100000 value=0.109849 unit=s pairs=661537
+op=pairs_point family=Ball leaf=Ball d=2 N=100000 value=0.116443 unit=s pairs=350487
+op=pairs_box family=Ball leaf=Ball d=2 N=100000 value=0.257336 unit=s pairs=1540745
+op=pairs_ball family=Ball leaf=Ball d=2 N=100000 value=0.193629 unit=s pairs=1323221
+op=pairs_ellipsoid family=Ball leaf=Ball d=2 N=100000 value=0.679036 unit=s pairs=1298505
+op=pairs_simplex family=Ball leaf=Ball d=2 N=100000 value=0.710479 unit=s pairs=936928
+op=closest_point family=Ball leaf=Ball d=2 N=100000 value=4.8628 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Ball d=2 N=100000 value=8.44411 unit=us/query
+op=knn10 family=Ball leaf=Ball d=2 N=100000 value=15.1372 unit=us/query
+op=closest_pair family=Ball leaf=Ball d=2 N=100000 value=5.5108e-05 unit=s
+op=build family=Ball leaf=Ellipsoid d=2 N=100000 value=4.38459 unit=s
+op=memory family=Ball leaf=Ellipsoid d=2 N=100000 value=112.085 unit=B/object
+op=collide_point family=Ball leaf=Ellipsoid d=2 N=100000 value=1.17528 unit=us/query hits=3.130200
+op=collide_box family=Ball leaf=Ellipsoid d=2 N=100000 value=5.21823 unit=us/query hits=15.150850
+op=collide_ball family=Ball leaf=Ellipsoid d=2 N=100000 value=4.52425 unit=us/query hits=12.905600
+op=collide_ellipsoid family=Ball leaf=Ellipsoid d=2 N=100000 value=15.4385 unit=us/query hits=12.747750
+op=collide_simplex family=Ball leaf=Ellipsoid d=2 N=100000 value=19.3936 unit=us/query hits=8.948750
+op=self_pairs family=Ball leaf=Ellipsoid d=2 N=100000 value=0.241555 unit=s pairs=633663
+op=pairs_point family=Ball leaf=Ellipsoid d=2 N=100000 value=0.117831 unit=s pairs=313642
+op=pairs_box family=Ball leaf=Ellipsoid d=2 N=100000 value=0.53762 unit=s pairs=1515855
+op=pairs_ball family=Ball leaf=Ellipsoid d=2 N=100000 value=0.51829 unit=s pairs=1296489
+op=pairs_ellipsoid family=Ball leaf=Ellipsoid d=2 N=100000 value=0.490899 unit=s pairs=1267516
+op=pairs_simplex family=Ball leaf=Ellipsoid d=2 N=100000 value=0.832576 unit=s pairs=906474
+op=closest_point family=Ball leaf=Ellipsoid d=2 N=100000 value=3.93843 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Ellipsoid d=2 N=100000 value=13.5285 unit=us/query
+op=knn10 family=Ball leaf=Ellipsoid d=2 N=100000 value=19.6197 unit=us/query
+op=closest_pair family=Ball leaf=Ellipsoid d=2 N=100000 value=8.4839e-05 unit=s
+op=build family=Ball leaf=Simplex d=2 N=100352 value=0.424401 unit=s
+op=memory family=Ball leaf=Simplex d=2 N=100352 value=204.072 unit=B/object
+op=collide_point family=Ball leaf=Simplex d=2 N=100352 value=1.25978 unit=us/query hits=1.000000
+op=collide_box family=Ball leaf=Simplex d=2 N=100352 value=8.16753 unit=us/query hits=10.957450
+op=collide_ball family=Ball leaf=Simplex d=2 N=100352 value=5.58998 unit=us/query hits=9.298250
+op=collide_ellipsoid family=Ball leaf=Simplex d=2 N=100352 value=17.69 unit=us/query hits=9.063650
+op=collide_simplex family=Ball leaf=Simplex d=2 N=100352 value=15.6959 unit=us/query hits=5.640300
+op=self_pairs family=Ball leaf=Simplex d=2 N=100352 value=0.376888 unit=s pairs=598533
+op=pairs_point family=Ball leaf=Simplex d=2 N=100352 value=0.0878877 unit=s pairs=100352
+op=pairs_box family=Ball leaf=Simplex d=2 N=100352 value=0.819768 unit=s pairs=1100468
+op=pairs_ball family=Ball leaf=Simplex d=2 N=100352 value=0.810524 unit=s pairs=937901
+op=pairs_ellipsoid family=Ball leaf=Simplex d=2 N=100352 value=0.924987 unit=s pairs=908389
+op=pairs_simplex family=Ball leaf=Simplex d=2 N=100352 value=0.631818 unit=s pairs=578746
+op=closest_point family=Ball leaf=Simplex d=2 N=100352 value=3.78598 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Simplex d=2 N=100352 value=11.2547 unit=us/query
+op=knn10 family=Ball leaf=Simplex d=2 N=100352 value=21.4783 unit=us/query
+op=closest_pair family=Ball leaf=Simplex d=2 N=100352 value=5.0552e-05 unit=s
+op=build family=Ellipsoid leaf=Point d=2 N=100000 value=0.980392 unit=s
+op=memory family=Ellipsoid leaf=Point d=2 N=100000 value=212.081 unit=B/object
+op=collide_point family=Ellipsoid leaf=Point d=2 N=100000 value=1.05063 unit=us/query hits=0.000000
+op=collide_box family=Ellipsoid leaf=Point d=2 N=100000 value=5.5524 unit=us/query hits=3.982450
+op=collide_ball family=Ellipsoid leaf=Point d=2 N=100000 value=4.07929 unit=us/query hits=3.477800
+op=collide_ellipsoid family=Ellipsoid leaf=Point d=2 N=100000 value=3.21777 unit=us/query hits=3.155550
+op=collide_simplex family=Ellipsoid leaf=Point d=2 N=100000 value=11.841 unit=us/query hits=0.775800
+op=self_pairs family=Ellipsoid leaf=Point d=2 N=100000 value=0.0048941 unit=s pairs=0
+op=pairs_point family=Ellipsoid leaf=Point d=2 N=100000 value=0.0480324 unit=s pairs=0
+op=pairs_box family=Ellipsoid leaf=Point d=2 N=100000 value=0.222525 unit=s pairs=396997
+op=pairs_ball family=Ellipsoid leaf=Point d=2 N=100000 value=0.193183 unit=s pairs=349892
+op=pairs_ellipsoid family=Ellipsoid leaf=Point d=2 N=100000 value=0.23723 unit=s pairs=313370
+op=pairs_simplex family=Ellipsoid leaf=Point d=2 N=100000 value=0.13721 unit=s pairs=100000
+op=closest_point family=Ellipsoid leaf=Point d=2 N=100000 value=3.15644 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Point d=2 N=100000 value=4.66889 unit=us/query
+op=knn10 family=Ellipsoid leaf=Point d=2 N=100000 value=9.16281 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Point d=2 N=100000 value=0.144497 unit=s
+op=build family=Ellipsoid leaf=AABB d=2 N=100000 value=3.61817 unit=s
+op=memory family=Ellipsoid leaf=AABB d=2 N=100000 value=184.081 unit=B/object
+op=collide_point family=Ellipsoid leaf=AABB d=2 N=100000 value=1.93858 unit=us/query hits=3.985350
+op=collide_box family=Ellipsoid leaf=AABB d=2 N=100000 value=9.76443 unit=us/query hits=15.849500
+op=collide_ball family=Ellipsoid leaf=AABB d=2 N=100000 value=6.38721 unit=us/query hits=15.334100
+op=collide_ellipsoid family=Ellipsoid leaf=AABB d=2 N=100000 value=7.66519 unit=us/query hits=15.266450
+op=collide_simplex family=Ellipsoid leaf=AABB d=2 N=100000 value=27.4791 unit=us/query hits=11.104100
+op=self_pairs family=Ellipsoid leaf=AABB d=2 N=100000 value=0.202978 unit=s pairs=794050
+op=pairs_point family=Ellipsoid leaf=AABB d=2 N=100000 value=0.188665 unit=s pairs=397231
+op=pairs_box family=Ellipsoid leaf=AABB d=2 N=100000 value=0.428401 unit=s pairs=1587542
+op=pairs_ball family=Ellipsoid leaf=AABB d=2 N=100000 value=0.408432 unit=s pairs=1540549
+op=pairs_ellipsoid family=Ellipsoid leaf=AABB d=2 N=100000 value=0.708811 unit=s pairs=1515868
+op=pairs_simplex family=Ellipsoid leaf=AABB d=2 N=100000 value=0.99641 unit=s pairs=1098455
+op=closest_point family=Ellipsoid leaf=AABB d=2 N=100000 value=4.04669 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=AABB d=2 N=100000 value=10.8615 unit=us/query
+op=knn10 family=Ellipsoid leaf=AABB d=2 N=100000 value=13.0752 unit=us/query
+op=closest_pair family=Ellipsoid leaf=AABB d=2 N=100000 value=5.2801e-05 unit=s
+op=build family=Ellipsoid leaf=Ball d=2 N=100000 value=5.01061 unit=s
+op=memory family=Ellipsoid leaf=Ball d=2 N=100000 value=216.086 unit=B/object
+op=collide_point family=Ellipsoid leaf=Ball d=2 N=100000 value=1.86714 unit=us/query hits=3.513550
+op=collide_box family=Ellipsoid leaf=Ball d=2 N=100000 value=9.54519 unit=us/query hits=15.381350
+op=collide_ball family=Ellipsoid leaf=Ball d=2 N=100000 value=6.42901 unit=us/query hits=13.177600
+op=collide_ellipsoid family=Ellipsoid leaf=Ball d=2 N=100000 value=7.12084 unit=us/query hits=13.020800
+op=collide_simplex family=Ellipsoid leaf=Ball d=2 N=100000 value=23.2007 unit=us/query hits=9.236450
+op=self_pairs family=Ellipsoid leaf=Ball d=2 N=100000 value=0.177094 unit=s pairs=661537
+op=pairs_point family=Ellipsoid leaf=Ball d=2 N=100000 value=0.212476 unit=s pairs=350487
+op=pairs_box family=Ellipsoid leaf=Ball d=2 N=100000 value=0.428803 unit=s pairs=1540745
+op=pairs_ball family=Ellipsoid leaf=Ball d=2 N=100000 value=0.382876 unit=s pairs=1323221
+op=pairs_ellipsoid family=Ellipsoid leaf=Ball d=2 N=100000 value=0.733381 unit=s pairs=1298505
+op=pairs_simplex family=Ellipsoid leaf=Ball d=2 N=100000 value=0.751767 unit=s pairs=936928
+op=closest_point family=Ellipsoid leaf=Ball d=2 N=100000 value=4.09055 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Ball d=2 N=100000 value=7.87692 unit=us/query
+op=knn10 family=Ellipsoid leaf=Ball d=2 N=100000 value=14.3283 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Ball d=2 N=100000 value=6.38e-05 unit=s
+op=build family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=8.8816 unit=s
+op=memory family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=192.085 unit=B/object
+op=collide_point family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=1.90216 unit=us/query hits=3.130200
+op=collide_box family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=12.4087 unit=us/query hits=15.150850
+op=collide_ball family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=9.1182 unit=us/query hits=12.905600
+op=collide_ellipsoid family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=6.88236 unit=us/query hits=12.747750
+op=collide_simplex family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=24.7539 unit=us/query hits=8.948750
+op=self_pairs family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=0.301833 unit=s pairs=633663
+op=pairs_point family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=0.185523 unit=s pairs=313642
+op=pairs_box family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=0.856369 unit=s pairs=1515855
+op=pairs_ball family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=0.678703 unit=s pairs=1296489
+op=pairs_ellipsoid family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=0.664944 unit=s pairs=1267516
+op=pairs_simplex family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=0.898759 unit=s pairs=906474
+op=closest_point family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=3.8343 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=13.5947 unit=us/query
+op=knn10 family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=17.0878 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Ellipsoid d=2 N=100000 value=9.8016e-05 unit=s
+op=build family=Ellipsoid leaf=Simplex d=2 N=100352 value=1.86078 unit=s
+op=memory family=Ellipsoid leaf=Simplex d=2 N=100352 value=284.077 unit=B/object
+op=collide_point family=Ellipsoid leaf=Simplex d=2 N=100352 value=1.52879 unit=us/query hits=1.000000
+op=collide_box family=Ellipsoid leaf=Simplex d=2 N=100352 value=15.3934 unit=us/query hits=10.957450
+op=collide_ball family=Ellipsoid leaf=Simplex d=2 N=100352 value=9.89754 unit=us/query hits=9.298250
+op=collide_ellipsoid family=Ellipsoid leaf=Simplex d=2 N=100352 value=9.76615 unit=us/query hits=9.063650
+op=collide_simplex family=Ellipsoid leaf=Simplex d=2 N=100352 value=20.3542 unit=us/query hits=5.640300
+op=self_pairs family=Ellipsoid leaf=Simplex d=2 N=100352 value=0.426258 unit=s pairs=598533
+op=pairs_point family=Ellipsoid leaf=Simplex d=2 N=100352 value=0.140663 unit=s pairs=100352
+op=pairs_box family=Ellipsoid leaf=Simplex d=2 N=100352 value=0.974677 unit=s pairs=1100468
+op=pairs_ball family=Ellipsoid leaf=Simplex d=2 N=100352 value=0.693951 unit=s pairs=937901
+op=pairs_ellipsoid family=Ellipsoid leaf=Simplex d=2 N=100352 value=0.906999 unit=s pairs=908389
+op=pairs_simplex family=Ellipsoid leaf=Simplex d=2 N=100352 value=0.663678 unit=s pairs=578746
+op=closest_point family=Ellipsoid leaf=Simplex d=2 N=100352 value=3.73702 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Simplex d=2 N=100352 value=11.2649 unit=us/query
+op=knn10 family=Ellipsoid leaf=Simplex d=2 N=100352 value=19.2348 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Simplex d=2 N=100352 value=5.3515e-05 unit=s
+op=build family=AABB leaf=Point d=3 N=100000 value=0.0633036 unit=s
+op=memory family=AABB leaf=Point d=3 N=100000 value=124.044 unit=B/object
+op=collide_point family=AABB leaf=Point d=3 N=100000 value=0.588225 unit=us/query hits=0.000000
+op=collide_box family=AABB leaf=Point d=3 N=100000 value=1.81693 unit=us/query hits=7.720500
+op=collide_ball family=AABB leaf=Point d=3 N=100000 value=2.28361 unit=us/query hits=5.476700
+op=collide_ellipsoid family=AABB leaf=Point d=3 N=100000 value=12.3718 unit=us/query hits=4.044700
+op=collide_simplex family=AABB leaf=Point d=3 N=100000 value=6.07735 unit=us/query hits=0.438900
+op=self_pairs family=AABB leaf=Point d=3 N=100000 value=0.00375582 unit=s pairs=0
+op=pairs_point family=AABB leaf=Point d=3 N=100000 value=0.0262425 unit=s pairs=0
+op=pairs_box family=AABB leaf=Point d=3 N=100000 value=0.258301 unit=s pairs=772139
+op=pairs_ball family=AABB leaf=Point d=3 N=100000 value=0.288116 unit=s pairs=548141
+op=pairs_ellipsoid family=AABB leaf=Point d=3 N=100000 value=0.345136 unit=s pairs=409629
+op=pairs_simplex family=AABB leaf=Point d=3 N=100000 value=0.280444 unit=s pairs=100000
+op=closest_point family=AABB leaf=Point d=3 N=100000 value=3.21294 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Point d=3 N=100000 value=9.09838 unit=us/query
+op=knn10 family=AABB leaf=Point d=3 N=100000 value=11.8746 unit=us/query
+op=closest_pair family=AABB leaf=Point d=3 N=100000 value=0.206913 unit=s
+op=build family=AABB leaf=AABB d=3 N=100000 value=0.0779101 unit=s
+op=memory family=AABB leaf=AABB d=3 N=100000 value=104.044 unit=B/object
+op=collide_point family=AABB leaf=AABB d=3 N=100000 value=2.43609 unit=us/query hits=7.697550
+op=collide_box family=AABB leaf=AABB d=3 N=100000 value=5.62094 unit=us/query hits=59.734450
+op=collide_ball family=AABB leaf=AABB d=3 N=100000 value=11.3831 unit=us/query hits=54.695900
+op=collide_ellipsoid family=AABB leaf=AABB d=3 N=100000 value=56.6577 unit=us/query hits=52.498800
+op=collide_simplex family=AABB leaf=AABB d=3 N=100000 value=78.8245 unit=us/query hits=38.176650
+op=self_pairs family=AABB leaf=AABB d=3 N=100000 value=0.585167 unit=s pairs=2982007
+op=pairs_point family=AABB leaf=AABB d=3 N=100000 value=0.291261 unit=s pairs=769049
+op=pairs_box family=AABB leaf=AABB d=3 N=100000 value=1.14017 unit=s pairs=5961592
+op=pairs_ball family=AABB leaf=AABB d=3 N=100000 value=1.22187 unit=s pairs=5488051
+op=pairs_ellipsoid family=AABB leaf=AABB d=3 N=100000 value=2.75655 unit=s pairs=5265984
+op=pairs_simplex family=AABB leaf=AABB d=3 N=100000 value=8.64314 unit=s pairs=4350640
+op=closest_point family=AABB leaf=AABB d=3 N=100000 value=4.72665 unit=us/query
+op=closest_ellipsoid family=AABB leaf=AABB d=3 N=100000 value=18.303 unit=us/query
+op=knn10 family=AABB leaf=AABB d=3 N=100000 value=13.0354 unit=us/query
+op=closest_pair family=AABB leaf=AABB d=3 N=100000 value=7.5366e-05 unit=s
+op=build family=AABB leaf=Ball d=3 N=100000 value=0.069928 unit=s
+op=memory family=AABB leaf=Ball d=3 N=100000 value=128.044 unit=B/object
+op=collide_point family=AABB leaf=Ball d=3 N=100000 value=2.58476 unit=us/query hits=5.512600
+op=collide_box family=AABB leaf=Ball d=3 N=100000 value=6.35717 unit=us/query hits=55.009950
+op=collide_ball family=AABB leaf=Ball d=3 N=100000 value=7.55804 unit=us/query hits=37.233950
+op=collide_ellipsoid family=AABB leaf=Ball d=3 N=100000 value=53.8562 unit=us/query hits=35.224750
+op=collide_simplex family=AABB leaf=Ball d=3 N=100000 value=36.8553 unit=us/query hits=24.363350
+op=self_pairs family=AABB leaf=Ball d=3 N=100000 value=0.531792 unit=s pairs=1870154
+op=pairs_point family=AABB leaf=Ball d=3 N=100000 value=0.279105 unit=s pairs=551908
+op=pairs_box family=AABB leaf=Ball d=3 N=100000 value=1.10846 unit=s pairs=5503530
+op=pairs_ball family=AABB leaf=Ball d=3 N=100000 value=1.02359 unit=s pairs=3729445
+op=pairs_ellipsoid family=AABB leaf=Ball d=3 N=100000 value=1.98737 unit=s pairs=3523877
+op=pairs_simplex family=AABB leaf=Ball d=3 N=100000 value=4.24129 unit=s pairs=2910488
+op=closest_point family=AABB leaf=Ball d=3 N=100000 value=5.73842 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Ball d=3 N=100000 value=17.0632 unit=us/query
+op=knn10 family=AABB leaf=Ball d=3 N=100000 value=22.7395 unit=us/query
+op=closest_pair family=AABB leaf=Ball d=3 N=100000 value=6.2714e-05 unit=s
+op=build family=AABB leaf=Ellipsoid d=3 N=100000 value=0.140737 unit=s
+op=memory family=AABB leaf=Ellipsoid d=3 N=100000 value=120.047 unit=B/object
+op=collide_point family=AABB leaf=Ellipsoid d=3 N=100000 value=2.36279 unit=us/query hits=4.059550
+op=collide_box family=AABB leaf=Ellipsoid d=3 N=100000 value=19.2487 unit=us/query hits=52.692950
+op=collide_ball family=AABB leaf=Ellipsoid d=3 N=100000 value=16.0994 unit=us/query hits=35.118850
+op=collide_ellipsoid family=AABB leaf=Ellipsoid d=3 N=100000 value=57.6377 unit=us/query hits=33.008200
+op=collide_simplex family=AABB leaf=Ellipsoid d=3 N=100000 value=45.8216 unit=us/query hits=22.093900
+op=self_pairs family=AABB leaf=Ellipsoid d=3 N=100000 value=1.32412 unit=s pairs=1652514
+op=pairs_point family=AABB leaf=Ellipsoid d=3 N=100000 value=0.333582 unit=s pairs=408719
+op=pairs_box family=AABB leaf=Ellipsoid d=3 N=100000 value=2.60321 unit=s pairs=5265957
+op=pairs_ball family=AABB leaf=Ellipsoid d=3 N=100000 value=2.18618 unit=s pairs=3514737
+op=pairs_ellipsoid family=AABB leaf=Ellipsoid d=3 N=100000 value=2.5144 unit=s pairs=3306926
+op=pairs_simplex family=AABB leaf=Ellipsoid d=3 N=100000 value=5.55873 unit=s pairs=2669273
+op=closest_point family=AABB leaf=Ellipsoid d=3 N=100000 value=5.87223 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Ellipsoid d=3 N=100000 value=35.2378 unit=us/query
+op=knn10 family=AABB leaf=Ellipsoid d=3 N=100000 value=27.2907 unit=us/query
+op=closest_pair family=AABB leaf=Ellipsoid d=3 N=100000 value=0.000106162 unit=s
+op=build family=AABB leaf=Simplex d=3 N=105456 value=0.160038 unit=s
+op=memory family=AABB leaf=Simplex d=3 N=105456 value=244.053 unit=B/object
+op=collide_point family=AABB leaf=Simplex d=3 N=105456 value=2.01586 unit=us/query hits=1.000000
+op=collide_box family=AABB leaf=Simplex d=3 N=105456 value=81.792 unit=us/query hits=42.137550
+op=collide_ball family=AABB leaf=Simplex d=3 N=105456 value=36.9678 unit=us/query hits=28.118500
+op=collide_ellipsoid family=AABB leaf=Simplex d=3 N=105456 value=84.1675 unit=us/query hits=25.816450
+op=collide_simplex family=AABB leaf=Simplex d=3 N=105456 value=50.3391 unit=us/query hits=15.024000
+op=self_pairs family=AABB leaf=Simplex d=3 N=105456 value=4.78557 unit=s pairs=3445290
+op=pairs_point family=AABB leaf=Simplex d=3 N=105456 value=0.276342 unit=s pairs=105456
+op=pairs_box family=AABB leaf=Simplex d=3 N=105456 value=8.68704 unit=s pairs=4444091
+op=pairs_ball family=AABB leaf=Simplex d=3 N=105456 value=4.47705 unit=s pairs=2968786
+op=pairs_ellipsoid family=AABB leaf=Simplex d=3 N=105456 value=6.00768 unit=s pairs=2732072
+op=pairs_simplex family=AABB leaf=Simplex d=3 N=105456 value=8.85725 unit=s pairs=1980380
+op=closest_point family=AABB leaf=Simplex d=3 N=105456 value=8.15198 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Simplex d=3 N=105456 value=57.7827 unit=us/query
+op=knn10 family=AABB leaf=Simplex d=3 N=105456 value=46.1182 unit=us/query
+op=closest_pair family=AABB leaf=Simplex d=3 N=105456 value=4.2419e-05 unit=s
+op=build family=Ball leaf=Point d=3 N=100000 value=0.338683 unit=s
+op=memory family=Ball leaf=Point d=3 N=100000 value=188.075 unit=B/object
+op=collide_point family=Ball leaf=Point d=3 N=100000 value=0.470171 unit=us/query hits=0.000000
+op=collide_box family=Ball leaf=Point d=3 N=100000 value=2.49682 unit=us/query hits=7.720500
+op=collide_ball family=Ball leaf=Point d=3 N=100000 value=2.08055 unit=us/query hits=5.476700
+op=collide_ellipsoid family=Ball leaf=Point d=3 N=100000 value=12.483 unit=us/query hits=4.044700
+op=collide_simplex family=Ball leaf=Point d=3 N=100000 value=20.8314 unit=us/query hits=0.438900
+op=self_pairs family=Ball leaf=Point d=3 N=100000 value=0.00385231 unit=s pairs=0
+op=pairs_point family=Ball leaf=Point d=3 N=100000 value=0.0291771 unit=s pairs=0
+op=pairs_box family=Ball leaf=Point d=3 N=100000 value=0.241673 unit=s pairs=772139
+op=pairs_ball family=Ball leaf=Point d=3 N=100000 value=0.228787 unit=s pairs=548141
+op=pairs_ellipsoid family=Ball leaf=Point d=3 N=100000 value=0.281875 unit=s pairs=409629
+op=pairs_simplex family=Ball leaf=Point d=3 N=100000 value=0.247256 unit=s pairs=100000
+op=closest_point family=Ball leaf=Point d=3 N=100000 value=4.54805 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Point d=3 N=100000 value=7.79781 unit=us/query
+op=knn10 family=Ball leaf=Point d=3 N=100000 value=14.5688 unit=us/query
+op=closest_pair family=Ball leaf=Point d=3 N=100000 value=0.171458 unit=s
+op=build family=Ball leaf=AABB d=3 N=100000 value=0.68687 unit=s
+op=memory family=Ball leaf=AABB d=3 N=100000 value=168.078 unit=B/object
+op=collide_point family=Ball leaf=AABB d=3 N=100000 value=2.06822 unit=us/query hits=7.697550
+op=collide_box family=Ball leaf=AABB d=3 N=100000 value=7.71506 unit=us/query hits=59.734450
+op=collide_ball family=Ball leaf=AABB d=3 N=100000 value=7.40029 unit=us/query hits=54.695900
+op=collide_ellipsoid family=Ball leaf=AABB d=3 N=100000 value=66.4248 unit=us/query hits=52.498800
+op=collide_simplex family=Ball leaf=AABB d=3 N=100000 value=145.932 unit=us/query hits=38.176650
+op=self_pairs family=Ball leaf=AABB d=3 N=100000 value=0.55654 unit=s pairs=2982007
+op=pairs_point family=Ball leaf=AABB d=3 N=100000 value=0.262278 unit=s pairs=769049
+op=pairs_box family=Ball leaf=AABB d=3 N=100000 value=1.01431 unit=s pairs=5961592
+op=pairs_ball family=Ball leaf=AABB d=3 N=100000 value=0.986316 unit=s pairs=5488051
+op=pairs_ellipsoid family=Ball leaf=AABB d=3 N=100000 value=2.49553 unit=s pairs=5265984
+op=pairs_simplex family=Ball leaf=AABB d=3 N=100000 value=8.60042 unit=s pairs=4350640
+op=closest_point family=Ball leaf=AABB d=3 N=100000 value=7.05766 unit=us/query
+op=closest_ellipsoid family=Ball leaf=AABB d=3 N=100000 value=17.6324 unit=us/query
+op=knn10 family=Ball leaf=AABB d=3 N=100000 value=19.2866 unit=us/query
+op=closest_pair family=Ball leaf=AABB d=3 N=100000 value=0.000111569 unit=s
+op=build family=Ball leaf=Ball d=3 N=100000 value=0.692715 unit=s
+op=memory family=Ball leaf=Ball d=3 N=100000 value=192.083 unit=B/object
+op=collide_point family=Ball leaf=Ball d=3 N=100000 value=1.84826 unit=us/query hits=5.512600
+op=collide_box family=Ball leaf=Ball d=3 N=100000 value=7.83251 unit=us/query hits=55.009950
+op=collide_ball family=Ball leaf=Ball d=3 N=100000 value=4.10876 unit=us/query hits=37.233950
+op=collide_ellipsoid family=Ball leaf=Ball d=3 N=100000 value=50.6347 unit=us/query hits=35.224750
+op=collide_simplex family=Ball leaf=Ball d=3 N=100000 value=78.382 unit=us/query hits=24.363350
+op=self_pairs family=Ball leaf=Ball d=3 N=100000 value=0.432768 unit=s pairs=1870154
+op=pairs_point family=Ball leaf=Ball d=3 N=100000 value=0.24888 unit=s pairs=551908
+op=pairs_box family=Ball leaf=Ball d=3 N=100000 value=1.09441 unit=s pairs=5503530
+op=pairs_ball family=Ball leaf=Ball d=3 N=100000 value=0.7782 unit=s pairs=3729445
+op=pairs_ellipsoid family=Ball leaf=Ball d=3 N=100000 value=1.77086 unit=s pairs=3523877
+op=pairs_simplex family=Ball leaf=Ball d=3 N=100000 value=4.12225 unit=s pairs=2910488
+op=closest_point family=Ball leaf=Ball d=3 N=100000 value=6.70642 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Ball d=3 N=100000 value=11.0196 unit=us/query
+op=knn10 family=Ball leaf=Ball d=3 N=100000 value=21.068 unit=us/query
+op=closest_pair family=Ball leaf=Ball d=3 N=100000 value=0.000114034 unit=s
+op=build family=Ball leaf=Ellipsoid d=3 N=100000 value=6.06688 unit=s
+op=memory family=Ball leaf=Ellipsoid d=3 N=100000 value=184.085 unit=B/object
+op=collide_point family=Ball leaf=Ellipsoid d=3 N=100000 value=3.39733 unit=us/query hits=4.059550
+op=collide_box family=Ball leaf=Ellipsoid d=3 N=100000 value=25.4206 unit=us/query hits=52.692950
+op=collide_ball family=Ball leaf=Ellipsoid d=3 N=100000 value=16.0986 unit=us/query hits=35.118850
+op=collide_ellipsoid family=Ball leaf=Ellipsoid d=3 N=100000 value=50.7351 unit=us/query hits=33.008200
+op=collide_simplex family=Ball leaf=Ellipsoid d=3 N=100000 value=90.618 unit=us/query hits=22.093900
+op=self_pairs family=Ball leaf=Ellipsoid d=3 N=100000 value=1.14467 unit=s pairs=1652514
+op=pairs_point family=Ball leaf=Ellipsoid d=3 N=100000 value=0.284258 unit=s pairs=408719
+op=pairs_box family=Ball leaf=Ellipsoid d=3 N=100000 value=2.49583 unit=s pairs=5265957
+op=pairs_ball family=Ball leaf=Ellipsoid d=3 N=100000 value=1.78231 unit=s pairs=3514737
+op=pairs_ellipsoid family=Ball leaf=Ellipsoid d=3 N=100000 value=2.28934 unit=s pairs=3306926
+op=pairs_simplex family=Ball leaf=Ellipsoid d=3 N=100000 value=5.61152 unit=s pairs=2669273
+op=closest_point family=Ball leaf=Ellipsoid d=3 N=100000 value=7.42662 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Ellipsoid d=3 N=100000 value=28.0002 unit=us/query
+op=knn10 family=Ball leaf=Ellipsoid d=3 N=100000 value=28.2356 unit=us/query
+op=closest_pair family=Ball leaf=Ellipsoid d=3 N=100000 value=0.000140247 unit=s
+op=build family=Ball leaf=Simplex d=3 N=105456 value=0.741609 unit=s
+op=memory family=Ball leaf=Simplex d=3 N=105456 value=308.086 unit=B/object
+op=collide_point family=Ball leaf=Simplex d=3 N=105456 value=2.51254 unit=us/query hits=1.000000
+op=collide_box family=Ball leaf=Simplex d=3 N=105456 value=79.4692 unit=us/query hits=42.137550
+op=collide_ball family=Ball leaf=Simplex d=3 N=105456 value=32.7197 unit=us/query hits=28.118500
+op=collide_ellipsoid family=Ball leaf=Simplex d=3 N=105456 value=78.986 unit=us/query hits=25.816450
+op=collide_simplex family=Ball leaf=Simplex d=3 N=105456 value=96.9361 unit=us/query hits=15.024000
+op=self_pairs family=Ball leaf=Simplex d=3 N=105456 value=4.83945 unit=s pairs=3445290
+op=pairs_point family=Ball leaf=Simplex d=3 N=105456 value=0.288191 unit=s pairs=105456
+op=pairs_box family=Ball leaf=Simplex d=3 N=105456 value=8.69868 unit=s pairs=4444091
+op=pairs_ball family=Ball leaf=Simplex d=3 N=105456 value=4.08323 unit=s pairs=2968786
+op=pairs_ellipsoid family=Ball leaf=Simplex d=3 N=105456 value=5.75299 unit=s pairs=2732072
+op=pairs_simplex family=Ball leaf=Simplex d=3 N=105456 value=8.95365 unit=s pairs=1980380
+op=closest_point family=Ball leaf=Simplex d=3 N=105456 value=10.1686 unit=us/query
+op=closest_ellipsoid family=Ball leaf=Simplex d=3 N=105456 value=48.1851 unit=us/query
+op=knn10 family=Ball leaf=Simplex d=3 N=105456 value=53.7015 unit=us/query
+op=closest_pair family=Ball leaf=Simplex d=3 N=105456 value=4.8724e-05 unit=s
+op=build family=Ellipsoid leaf=Point d=3 N=100000 value=1.52928 unit=s
+op=memory family=Ellipsoid leaf=Point d=3 N=100000 value=364.081 unit=B/object
+op=collide_point family=Ellipsoid leaf=Point d=3 N=100000 value=1.08926 unit=us/query hits=0.000000
+op=collide_box family=Ellipsoid leaf=Point d=3 N=100000 value=16.9611 unit=us/query hits=7.720500
+op=collide_ball family=Ellipsoid leaf=Point d=3 N=100000 value=9.8353 unit=us/query hits=5.476700
+op=collide_ellipsoid family=Ellipsoid leaf=Point d=3 N=100000 value=6.56265 unit=us/query hits=4.044700
+op=collide_simplex family=Ellipsoid leaf=Point d=3 N=100000 value=24.2268 unit=us/query hits=0.438900
+op=self_pairs family=Ellipsoid leaf=Point d=3 N=100000 value=0.00407339 unit=s pairs=0
+op=pairs_point family=Ellipsoid leaf=Point d=3 N=100000 value=0.0614338 unit=s pairs=0
+op=pairs_box family=Ellipsoid leaf=Point d=3 N=100000 value=0.813708 unit=s pairs=772139
+op=pairs_ball family=Ellipsoid leaf=Point d=3 N=100000 value=0.52302 unit=s pairs=548141
+op=pairs_ellipsoid family=Ellipsoid leaf=Point d=3 N=100000 value=0.785113 unit=s pairs=409629
+op=pairs_simplex family=Ellipsoid leaf=Point d=3 N=100000 value=0.564485 unit=s pairs=100000
+op=closest_point family=Ellipsoid leaf=Point d=3 N=100000 value=5.25863 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Point d=3 N=100000 value=10.9805 unit=us/query
+op=knn10 family=Ellipsoid leaf=Point d=3 N=100000 value=23.6309 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Point d=3 N=100000 value=0.201523 unit=s
+op=build family=Ellipsoid leaf=AABB d=3 N=100000 value=10.9806 unit=s
+op=memory family=Ellipsoid leaf=AABB d=3 N=100000 value=344.081 unit=B/object
+op=collide_point family=Ellipsoid leaf=AABB d=3 N=100000 value=4.81995 unit=us/query hits=7.697550
+op=collide_box family=Ellipsoid leaf=AABB d=3 N=100000 value=40.9642 unit=us/query hits=59.734450
+op=collide_ball family=Ellipsoid leaf=AABB d=3 N=100000 value=30.7011 unit=us/query hits=54.695900
+op=collide_ellipsoid family=Ellipsoid leaf=AABB d=3 N=100000 value=36.6864 unit=us/query hits=52.498800
+op=collide_simplex family=Ellipsoid leaf=AABB d=3 N=100000 value=168.669 unit=us/query hits=38.176650
+op=self_pairs family=Ellipsoid leaf=AABB d=3 N=100000 value=1.1942 unit=s pairs=2982007
+op=pairs_point family=Ellipsoid leaf=AABB d=3 N=100000 value=0.639167 unit=s pairs=769049
+op=pairs_box family=Ellipsoid leaf=AABB d=3 N=100000 value=2.5207 unit=s pairs=5961592
+op=pairs_ball family=Ellipsoid leaf=AABB d=3 N=100000 value=2.50929 unit=s pairs=5488051
+op=pairs_ellipsoid family=Ellipsoid leaf=AABB d=3 N=100000 value=3.91105 unit=s pairs=5265984
+op=pairs_simplex family=Ellipsoid leaf=AABB d=3 N=100000 value=9.37025 unit=s pairs=4350640
+op=closest_point family=Ellipsoid leaf=AABB d=3 N=100000 value=8.33277 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=AABB d=3 N=100000 value=19.909 unit=us/query
+op=knn10 family=Ellipsoid leaf=AABB d=3 N=100000 value=24.3885 unit=us/query
+op=closest_pair family=Ellipsoid leaf=AABB d=3 N=100000 value=8.9251e-05 unit=s
+op=build family=Ellipsoid leaf=Ball d=3 N=100000 value=7.33029 unit=s
+op=memory family=Ellipsoid leaf=Ball d=3 N=100000 value=368.087 unit=B/object
+op=collide_point family=Ellipsoid leaf=Ball d=3 N=100000 value=4.22092 unit=us/query hits=5.512600
+op=collide_box family=Ellipsoid leaf=Ball d=3 N=100000 value=39.5752 unit=us/query hits=55.009950
+op=collide_ball family=Ellipsoid leaf=Ball d=3 N=100000 value=26.1119 unit=us/query hits=37.233950
+op=collide_ellipsoid family=Ellipsoid leaf=Ball d=3 N=100000 value=27.3698 unit=us/query hits=35.224750
+op=collide_simplex family=Ellipsoid leaf=Ball d=3 N=100000 value=99.0819 unit=us/query hits=24.363350
+op=self_pairs family=Ellipsoid leaf=Ball d=3 N=100000 value=0.939714 unit=s pairs=1870154
+op=pairs_point family=Ellipsoid leaf=Ball d=3 N=100000 value=0.540583 unit=s pairs=551908
+op=pairs_box family=Ellipsoid leaf=Ball d=3 N=100000 value=2.49208 unit=s pairs=5503530
+op=pairs_ball family=Ellipsoid leaf=Ball d=3 N=100000 value=1.73361 unit=s pairs=3729445
+op=pairs_ellipsoid family=Ellipsoid leaf=Ball d=3 N=100000 value=2.75433 unit=s pairs=3523877
+op=pairs_simplex family=Ellipsoid leaf=Ball d=3 N=100000 value=4.38463 unit=s pairs=2910488
+op=closest_point family=Ellipsoid leaf=Ball d=3 N=100000 value=7.27775 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Ball d=3 N=100000 value=11.5545 unit=us/query
+op=knn10 family=Ellipsoid leaf=Ball d=3 N=100000 value=21.0251 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Ball d=3 N=100000 value=8.727e-05 unit=s
+op=build family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=15.7559 unit=s
+op=memory family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=360.084 unit=B/object
+op=collide_point family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=4.28266 unit=us/query hits=4.059550
+op=collide_box family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=49.0076 unit=us/query hits=52.692950
+op=collide_ball family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=35.5463 unit=us/query hits=35.118850
+op=collide_ellipsoid family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=29.3089 unit=us/query hits=33.008200
+op=collide_simplex family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=110.036 unit=us/query hits=22.093900
+op=self_pairs family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=1.55375 unit=s pairs=1652514
+op=pairs_point family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=0.627823 unit=s pairs=408719
+op=pairs_box family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=4.08379 unit=s pairs=5265957
+op=pairs_ball family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=2.87597 unit=s pairs=3514737
+op=pairs_ellipsoid family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=3.23423 unit=s pairs=3306926
+op=pairs_simplex family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=5.5972 unit=s pairs=2669273
+op=closest_point family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=7.87254 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=27.147 unit=us/query
+op=knn10 family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=31.4401 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Ellipsoid d=3 N=100000 value=0.000135541 unit=s
+op=build family=Ellipsoid leaf=Simplex d=3 N=105456 value=4.18049 unit=s
+op=memory family=Ellipsoid leaf=Simplex d=3 N=105456 value=484.09 unit=B/object
+op=collide_point family=Ellipsoid leaf=Simplex d=3 N=105456 value=3.50763 unit=us/query hits=1.000000
+op=collide_box family=Ellipsoid leaf=Simplex d=3 N=105456 value=106.243 unit=us/query hits=42.137550
+op=collide_ball family=Ellipsoid leaf=Simplex d=3 N=105456 value=50.3901 unit=us/query hits=28.118500
+op=collide_ellipsoid family=Ellipsoid leaf=Simplex d=3 N=105456 value=50.8387 unit=us/query hits=25.816450
+op=collide_simplex family=Ellipsoid leaf=Simplex d=3 N=105456 value=103.392 unit=us/query hits=15.024000
+op=self_pairs family=Ellipsoid leaf=Simplex d=3 N=105456 value=4.31467 unit=s pairs=3445290
+op=pairs_point family=Ellipsoid leaf=Simplex d=3 N=105456 value=0.516327 unit=s pairs=105456
+op=pairs_box family=Ellipsoid leaf=Simplex d=3 N=105456 value=10.1663 unit=s pairs=4444091
+op=pairs_ball family=Ellipsoid leaf=Simplex d=3 N=105456 value=4.53657 unit=s pairs=2968786
+op=pairs_ellipsoid family=Ellipsoid leaf=Simplex d=3 N=105456 value=5.81329 unit=s pairs=2732072
+op=pairs_simplex family=Ellipsoid leaf=Simplex d=3 N=105456 value=6.92127 unit=s pairs=1980380
+op=closest_point family=Ellipsoid leaf=Simplex d=3 N=105456 value=9.42757 unit=us/query
+op=closest_ellipsoid family=Ellipsoid leaf=Simplex d=3 N=105456 value=46.9963 unit=us/query
+op=knn10 family=Ellipsoid leaf=Simplex d=3 N=105456 value=47.2072 unit=us/query
+op=closest_pair family=Ellipsoid leaf=Simplex d=3 N=105456 value=4.9274e-05 unit=s
+op=build family=AABB leaf=Point d=3 N=1000000 value=0.877524 unit=s
+op=memory family=AABB leaf=Point d=3 N=1000000 value=124.004 unit=B/object
+op=collide_point family=AABB leaf=Point d=3 N=1000000 value=0.801207 unit=us/query hits=0.000000
+op=collide_box family=AABB leaf=Point d=3 N=1000000 value=2.96829 unit=us/query hits=7.860280
+op=collide_ball family=AABB leaf=Point d=3 N=1000000 value=3.71277 unit=us/query hits=5.610700
+op=collide_ellipsoid family=AABB leaf=Point d=3 N=1000000 value=14.3931 unit=us/query hits=4.120320
+op=collide_simplex family=AABB leaf=Point d=3 N=1000000 value=7.66315 unit=us/query hits=0.445920
+op=self_pairs family=AABB leaf=Point d=3 N=1000000 value=0.0584756 unit=s pairs=0
+op=pairs_point family=AABB leaf=Point d=3 N=1000000 value=0.265455 unit=s pairs=0
+op=pairs_box family=AABB leaf=Point d=3 N=1000000 value=2.92432 unit=s pairs=7860735
+op=pairs_ball family=AABB leaf=Point d=3 N=1000000 value=3.34017 unit=s pairs=5602960
+op=pairs_ellipsoid family=AABB leaf=Point d=3 N=1000000 value=3.70258 unit=s pairs=4135159
+op=pairs_simplex family=AABB leaf=Point d=3 N=1000000 value=2.95522 unit=s pairs=1000000
+op=closest_point family=AABB leaf=Point d=3 N=1000000 value=4.15447 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Point d=3 N=1000000 value=10.6008 unit=us/query
+op=knn10 family=AABB leaf=Point d=3 N=1000000 value=20.5748 unit=us/query
+op=closest_pair family=AABB leaf=Point d=3 N=1000000 value=2.28796 unit=s
+op=build family=AABB leaf=AABB d=3 N=1000000 value=1.1691 unit=s
+op=memory family=AABB leaf=AABB d=3 N=1000000 value=104.004 unit=B/object
+op=collide_point family=AABB leaf=AABB d=3 N=1000000 value=3.61149 unit=us/query hits=7.841560
+op=collide_box family=AABB leaf=AABB d=3 N=1000000 value=7.57628 unit=us/query hits=62.023320
+op=collide_ball family=AABB leaf=AABB d=3 N=1000000 value=14.6991 unit=us/query hits=56.997900
+op=collide_ellipsoid family=AABB leaf=AABB d=3 N=1000000 value=64.3625 unit=us/query hits=54.410480
+op=collide_simplex family=AABB leaf=AABB d=3 N=1000000 value=87.9798 unit=us/query hits=39.660280
+op=self_pairs family=AABB leaf=AABB d=3 N=1000000 value=6.27022 unit=s pairs=30989179
+op=pairs_point family=AABB leaf=AABB d=3 N=1000000 value=3.19047 unit=s pairs=7865318
+op=pairs_box family=AABB leaf=AABB d=3 N=1000000 value=12.984 unit=s pairs=61970703
+op=pairs_ball family=AABB leaf=AABB d=3 N=1000000 value=13.5505 unit=s pairs=56983969
+op=pairs_ellipsoid family=AABB leaf=AABB d=3 N=1000000 value=29.5816 unit=s pairs=54465734
+op=pairs_simplex family=AABB leaf=AABB d=3 N=1000000 value=89.9241 unit=s pairs=43418888
+op=closest_point family=AABB leaf=AABB d=3 N=1000000 value=7.08691 unit=us/query
+op=closest_ellipsoid family=AABB leaf=AABB d=3 N=1000000 value=22.6347 unit=us/query
+op=knn10 family=AABB leaf=AABB d=3 N=1000000 value=21.1313 unit=us/query
+op=closest_pair family=AABB leaf=AABB d=3 N=1000000 value=0.000222085 unit=s
+op=build family=AABB leaf=Ball d=3 N=1000000 value=1.17404 unit=s
+op=memory family=AABB leaf=Ball d=3 N=1000000 value=128.004 unit=B/object
+op=collide_point family=AABB leaf=Ball d=3 N=1000000 value=4.04213 unit=us/query hits=5.601480
+op=collide_box family=AABB leaf=Ball d=3 N=1000000 value=10.3494 unit=us/query hits=56.976680
+op=collide_ball family=AABB leaf=Ball d=3 N=1000000 value=11.5761 unit=us/query hits=38.503260
+op=collide_ellipsoid family=AABB leaf=Ball d=3 N=1000000 value=60.8161 unit=us/query hits=36.181160
+op=collide_simplex family=AABB leaf=Ball d=3 N=1000000 value=41.307 unit=us/query hits=25.171020
+op=self_pairs family=AABB leaf=Ball d=3 N=1000000 value=5.97799 unit=s pairs=19256029
+op=pairs_point family=AABB leaf=Ball d=3 N=1000000 value=3.19258 unit=s pairs=5615248
+op=pairs_box family=AABB leaf=Ball d=3 N=1000000 value=12.7294 unit=s pairs=57012318
+op=pairs_ball family=AABB leaf=Ball d=3 N=1000000 value=11.5477 unit=s pairs=38492742
+op=pairs_ellipsoid family=AABB leaf=Ball d=3 N=1000000 value=22.8484 unit=s pairs=36263012
+op=pairs_simplex family=AABB leaf=Ball d=3 N=1000000 value=45.477 unit=s pairs=28944993
+op=closest_point family=AABB leaf=Ball d=3 N=1000000 value=7.3929 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Ball d=3 N=1000000 value=18.079 unit=us/query
+op=knn10 family=AABB leaf=Ball d=3 N=1000000 value=29.3051 unit=us/query
+op=closest_pair family=AABB leaf=Ball d=3 N=1000000 value=0.000204688 unit=s
+op=build family=AABB leaf=Ellipsoid d=3 N=1000000 value=2.20995 unit=s
+op=memory family=AABB leaf=Ellipsoid d=3 N=1000000 value=120.008 unit=B/object
+op=collide_point family=AABB leaf=Ellipsoid d=3 N=1000000 value=4.96558 unit=us/query hits=4.115360
+op=collide_box family=AABB leaf=Ellipsoid d=3 N=1000000 value=23.4286 unit=us/query hits=54.437640
+op=collide_ball family=AABB leaf=Ellipsoid d=3 N=1000000 value=20.7896 unit=us/query hits=36.241760
+op=collide_ellipsoid family=AABB leaf=Ellipsoid d=3 N=1000000 value=66.0005 unit=us/query hits=33.939960
+op=collide_simplex family=AABB leaf=Ellipsoid d=3 N=1000000 value=51.2938 unit=us/query hits=22.765060
+op=self_pairs family=AABB leaf=Ellipsoid d=3 N=1000000 value=13.5318 unit=s pairs=16969467
+op=pairs_point family=AABB leaf=Ellipsoid d=3 N=1000000 value=3.45366 unit=s pairs=4133502
+op=pairs_box family=AABB leaf=Ellipsoid d=3 N=1000000 value=27.5708 unit=s pairs=54470768
+op=pairs_ball family=AABB leaf=Ellipsoid d=3 N=1000000 value=22.5952 unit=s pairs=36238497
+op=pairs_ellipsoid family=AABB leaf=Ellipsoid d=3 N=1000000 value=27.6019 unit=s pairs=33934046
+op=pairs_simplex family=AABB leaf=Ellipsoid d=3 N=1000000 value=57.478 unit=s pairs=26504911
+op=closest_point family=AABB leaf=Ellipsoid d=3 N=1000000 value=7.75952 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Ellipsoid d=3 N=1000000 value=40.2159 unit=us/query
+op=knn10 family=AABB leaf=Ellipsoid d=3 N=1000000 value=40.3104 unit=us/query
+op=closest_pair family=AABB leaf=Ellipsoid d=3 N=1000000 value=0.000440909 unit=s
+op=build family=AABB leaf=Simplex d=3 N=998250 value=1.71775 unit=s
+op=memory family=AABB leaf=Simplex d=3 N=998250 value=244.01 unit=B/object
+op=collide_point family=AABB leaf=Simplex d=3 N=998250 value=3.22318 unit=us/query hits=1.000000
+op=collide_box family=AABB leaf=Simplex d=3 N=998250 value=82.8851 unit=us/query hits=43.371440
+op=collide_ball family=AABB leaf=Simplex d=3 N=998250 value=40.7763 unit=us/query hits=29.009000
+op=collide_ellipsoid family=AABB leaf=Simplex d=3 N=998250 value=92.6527 unit=us/query hits=26.504180
+op=collide_simplex family=AABB leaf=Simplex d=3 N=998250 value=52.6833 unit=us/query hits=15.497120
+op=self_pairs family=AABB leaf=Simplex d=3 N=998250 value=49.0737 unit=s pairs=33825777
+op=pairs_point family=AABB leaf=Simplex d=3 N=998250 value=2.92139 unit=s pairs=998250
+op=pairs_box family=AABB leaf=Simplex d=3 N=998250 value=88.3015 unit=s pairs=43367852
+op=pairs_ball family=AABB leaf=Simplex d=3 N=998250 value=45.963 unit=s pairs=28928098
+op=pairs_ellipsoid family=AABB leaf=Simplex d=3 N=998250 value=59.4526 unit=s pairs=26478472
+op=pairs_simplex family=AABB leaf=Simplex d=3 N=998250 value=89.6338 unit=s pairs=19119087
+op=closest_point family=AABB leaf=Simplex d=3 N=998250 value=11.1875 unit=us/query
+op=closest_ellipsoid family=AABB leaf=Simplex d=3 N=998250 value=65.1619 unit=us/query
+op=knn10 family=AABB leaf=Simplex d=3 N=998250 value=65.4951 unit=us/query
+op=closest_pair family=AABB leaf=Simplex d=3 N=998250 value=0.000114004 unit=s

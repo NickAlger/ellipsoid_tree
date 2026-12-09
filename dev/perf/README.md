@@ -126,6 +126,43 @@ Every run prints one line of `key=value` fields. `sweep.sh` is the
 single-thread scaling sweep behind the review's charts; its output is
 `results/sweep_single_thread.txt`. It expects the binaries in `build/`.
 
+## Benchmark suite (Phase 3)
+
+Phase 3 changes are measured with one suite over every tree type (3
+families x 5 leaf types), every query kind and tree pairs. `suite.cpp` is
+built as `s_<Family>_<Leaf>` (`make -j1 suite`; `INC=` and `BUILD=` build
+it against another checkout, e.g. a `git worktree` of the previous step):
+
+```
+s_<F>_<L> d N M [threads=1] [reps=3]
+```
+
+It builds one tree of N objects and reports build time, memory held per
+object (mallinfo2), `collide_<kind>` (`collisions_batch` with M queries of
+each kind, sized like the leaves), `self_pairs`, `pairs_<kind>`
+(`collision_pairs` against a second tree of M objects of each kind; time per
+object of that tree), `closest_point`, `closest_ellipsoid`, `knn10` and
+`closest_pair`. Every time is the minimum over `reps` runs (more for very
+short ones).
+
+The machine this was developed on is a shared 2-core VM, and single runs
+are noisy: two runs of the same binaries differed by up to 2x on single
+cases (and 5-10% typically), in phases lasting minutes. So:
+
+- `ab_suite.sh BUILD_A BUILD_B OUT_A OUT_B [CONFIG...]` runs the two
+  versions back to back for each tree type, alternating which goes first,
+  so slow phases hit both alike. This is the way to compare two steps.
+  `run_suite.sh BUILD OUT` runs one version alone.
+- Default configs: 1D, 2D and 3D at N = 1e5 (M = 2e4) for all 15 tree
+  types, and 3D at N = 1e6 (M = 5e4) for AABB trees. `FAMILIES` and
+  `LEAVES` restrict the tree types.
+- `compare.py A B` prints the speedup A/B case by case; `--summary` prints
+  one line per operation (geometric mean, range, and per leaf type).
+- Don't compile while a timing run is going on; the suite binaries need
+  `-j1` on a 7 GB machine.
+
+Results are in `results/c1/`.
+
 ## Profiling tools
 
 | File | What it shows |

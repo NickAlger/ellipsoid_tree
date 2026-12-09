@@ -17,6 +17,6 @@ for cfgf in "${CONFIGS[@]}"; do
   [ "$cfg" != "$cfgf" ] && fams=${cfgf#*:}
   for f in $fams; do for l in ${LEAVES:-Point AABB Ball Ellipsoid Simplex}; do
     echo "# $f $l $cfg" >&2
-    timeout 1800 "$BUILD/s_${f}_${l}" $cfg >> "$OUT" || echo "# FAILED $f $l $cfg" >&2
+    timeout 3600 "$BUILD/s_${f}_${l}" $cfg >> "$OUT" || echo "# FAILED $f $l $cfg" >&2
   done; done
 done
