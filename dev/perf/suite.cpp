@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
     }
     DistanceOptions dop; dop.num_threads = threads;
 
+    const size_t h_before = heap_bytes(); // the tree frees its input, so measure from before it
     auto leaves = make_leaves<LEAF>(g_d, N, 1);
     g_N = int(leaves.size());
     double tbuild = 1e300;
@@ -92,11 +93,10 @@ int main(int argc, char** argv) {
         auto copy = leaves;
         Timer tb; Tree Tr(std::move(copy), bo); tbuild = std::min(tbuild, tb.s());
     }
-    size_t h0 = heap_bytes();
     Timer tb; Tree T(std::move(leaves), bo); tbuild = std::min(tbuild, tb.s());
     decltype(leaves)().swap(leaves);
     emit("build", tbuild, "s");
-    emit("memory", double(heap_bytes() - h0) / g_N, "B/object");
+    emit("memory", (double(heap_bytes()) - double(h_before)) / g_N, "B/object");
 
     collisions_with<Point>(T, M, threads);
     collisions_with<AABB>(T, M, threads);
