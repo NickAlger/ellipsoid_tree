@@ -1048,6 +1048,21 @@ private:
     template <class Query, class OnHit>
     void traverse( const Query& q, OnHit&& on_hit ) const
     {
+        // Separate instantiations for one and several objects per leaf node,
+        // so the single-object path stays as lean as it was.
+        if ( bvh_.options().leaf_size > 1 )
+        {
+            traverse_impl<true>(q, on_hit);
+        }
+        else
+        {
+            traverse_impl<false>(q, on_hit);
+        }
+    }
+
+    template <bool Multi, class Query, class OnHit>
+    void traverse_impl( const Query& q, OnHit& on_hit ) const
+    {
         const detail::PreparedQuery<Query> pq(q, bvh_.options().relative_padding);
         pq.with_ref([&]( const auto& qr )
         {
@@ -1058,19 +1073,20 @@ private:
                     {
                         return false;
                     }
-                    if ( bvh_.external_index(b) >= 0 )
+                    if ( Multi ? bvh_.external_index(b) >= 0 : bvh_.is_leaf(b) )
                     {
                         return true; // a single-object leaf node: the exact test follows
                     }
                     return bvh_.with_node_volume(b, [&]( const auto& nr ) { return detail::node_test(qr, nr); });
                 },
-                [&, screen = bvh_.options().leaf_size > 1]( int e )
+                [&]( int e )
                 {
                     const bool hit = with_leaf_ref(e, [&]( const auto& lr )
                     {
-                        if constexpr ( detail::box_screen_pays<std::decay_t<decltype(qr)>, std::decay_t<decltype(lr)>>::value )
+                        if constexpr ( Multi && detail::box_screen_pays<std::decay_t<decltype(qr)>,
+                                                                        std::decay_t<decltype(lr)>>::value )
                         {
-                            if ( screen && !detail::object_box_meets(lr, pq.lo, pq.hi, bvh_.options().relative_padding) )
+                            if ( !detail::object_box_meets(lr, pq.lo, pq.hi, bvh_.options().relative_padding) )
                             {
                                 return false;
                             }

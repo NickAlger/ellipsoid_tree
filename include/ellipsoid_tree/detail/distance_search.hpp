@@ -416,8 +416,8 @@ inline bool better_pair( double da, int ia, int ib, double db, int ja, int jb )
 }
 
 // Best leaf pair of trees A and B (Self: one tree, pairs (i, j) with i < j).
-template <bool Far, bool Self, class TA, class TB>
-inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& opts )
+template <bool Far, bool Self, bool Multi, class TA, class TB>
+inline PairDistance best_pair_impl( const TA& A, const TB& B, const DistanceOptions& opts )
 {
     PairDistance out{-1, -1, Far ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity(),
                      0.0, Eigen::VectorXd(), Eigen::VectorXd()};
@@ -520,7 +520,7 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
             const std::pair<int, int> rb = HB.leaf_range(nb_node);
             const int na = ra.second - ra.first;
             const int nb = rb.second - rb.first;
-            if ( Far || (na == 1 && nb == 1) )
+            if ( Far || !Multi || (na == 1 && nb == 1) )
             {
                 for ( int i = ra.first; i < ra.second; ++i )
                 {
@@ -616,6 +616,18 @@ inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& 
     out.point_a  = std::move(best_result.a_point);
     out.point_b  = std::move(best_result.b_point);
     return out;
+}
+
+// Separate instantiations for one and several objects per leaf node, so
+// the single-object path stays as lean as it was.
+template <bool Far, bool Self, class TA, class TB>
+inline PairDistance best_pair( const TA& A, const TB& B, const DistanceOptions& opts )
+{
+    if ( A.bvh().options().leaf_size > 1 || B.bvh().options().leaf_size > 1 )
+    {
+        return best_pair_impl<Far, Self, true>(A, B, opts);
+    }
+    return best_pair_impl<Far, Self, false>(A, B, opts);
 }
 
 } // end namespace detail
