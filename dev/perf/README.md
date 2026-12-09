@@ -38,7 +38,8 @@ Nothing here is compiled by the main CMake build or tested by CI.
 | Phase 2: E3, E4, E5, C4 | Done (commits e9d1473 to 89ee5b5) |
 | A2 flat leaf storage | Done (commits 19c5092, 85dc374): flat tree-order arrays, and trees no longer keep the objects (`objects()` removed, `object(i)` reconstructs). Memory held per object, 1e6 in 3D: 396 -> 272 B (ellipsoids), 484 -> 380 B (simplices); queries 9-27% faster on memory-sensitive benchmarks. Measuring memory: RSS does not show the saving (glibc keeps the freed input copy for reuse); use mallinfo2, and add hblkhd to uordblks, since large arrays are mmapped and uordblks alone misses them. |
 | A1 compile-time dimension | Not planned (the user's call: compile cost, and doubts about the large-array regime). C4 uses fixed-size types only inside the ellipsoid kernel. |
-| Phase 3: C1, B2, B3/B4, B6 | Undecided |
+| Phase 3: C1 | In progress, one step at a time (the user's plan), each benchmarked with the suite below; see "Phase 3 log". |
+| Phase 3: B2, B3/B4, B6 | Undecided |
 
 Measured with the `bench` binaries, 3D, single thread unless noted
 (original → now):
@@ -162,6 +163,29 @@ cases (and 5-10% typically), in phases lasting minutes. So:
   `-j1` on a 7 GB machine.
 
 Results are in `results/c1/`.
+
+## Phase 3 log
+
+Each step is measured with `ab_suite.sh` against the step before it (3
+rounds, minimum over rounds); `results/c1/` has the raw files.
+
+- **Step 0** (a0e5ca8): allocation-free ranking of point-point and
+  point-box leaves. Only single, noisy runs of the old suite format exist
+  for it (`noise_single_run_*`); they cannot resolve it.
+- **Step 1** (2b94731): depth-first node numbering, the tree unchanged.
+  Against step 0 (`ab_s0.txt`, `ab_s1.txt`, `step1_vs_step0_summary.txt`),
+  geometric mean of the speedup over all operations and tree types:
+  1D 1e5 1.02, 2D 1e5 1.00, 3D 1e5 0.98, 3D 1e6 0.94 (queries); build
+  1.03-1.06 at 1e5, 1.19 at 1e6. So no gain by itself, and a few percent
+  lost on large trees: the children and the leaf test now come from the
+  stored ranges (two loads from two arrays) instead of heap arithmetic.
+  Single cases moved by up to +-30% in both directions consistently over
+  rounds (e.g. Ball tree of balls 0.7x, Ball tree of points 1.5x on ball
+  queries), but a separate small benchmark of the Ball-of-balls case
+  shows no difference (3.46 vs 3.43 us): those are code-generation
+  effects of the large suite translation units, so single cases of the
+  suite are only trustworthy to about +-30%; the geometric means are what
+  to read.
 
 ## Profiling tools
 

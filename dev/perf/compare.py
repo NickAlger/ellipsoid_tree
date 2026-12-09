@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Compare two suite runs: python3 compare.py BASE NEW [--op PATTERN] [--summary]
+"""Compare two suite runs: python3 compare.py BASE NEW [--op PATTERN] [--summary] [--by-B]
 
 Prints, for every measurement present in both, base value, new value and the
 speedup base/new (for times; for memory, base/new is the reduction factor),
 grouped by dimension and operation, with the geometric mean per operation.
+A measurement repeated in a file (several rounds) counts with its minimum.
+--by-B keeps runs with different ET_LEAF_SIZE apart (leaf label "Leaf/B").
 --summary instead prints one line per operation: the geometric-mean speedup
 over all cases, its range, and the geometric mean per leaf type.
 """
@@ -16,7 +18,12 @@ def load(path):
             continue
         kv = dict(tok.split('=', 1) for tok in line.split())
         key = (kv['d'], kv['N'], kv['op'], kv['family'], kv['leaf'])
-        out[key] = (float(kv['value']), kv['unit'])
+        if 'B' in kv and '--by-B' in sys.argv:
+            key = key[:4] + (kv['leaf'] + '/' + kv['B'],)
+        v = float(kv['value'])
+        if key in out:  # repeated rounds: keep the minimum
+            v = min(v, out[key][0])
+        out[key] = (v, kv['unit'])
     return out
 
 def main():

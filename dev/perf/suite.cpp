@@ -9,6 +9,8 @@
 //   reps: every timing is the minimum over at least this many runs (and
 //      over as many as fit in 50 ms, for very short ones). The minimum
 //      filters out interference from other work on the machine.
+// Environment: ET_LEAF_SIZE=B sets BuildOptions::leaf_size (in versions
+// that have it) for every tree built; the output lines then carry B=<B>.
 #include "workloads.hpp"
 #include <malloc.h>
 #ifndef FAMILY
@@ -21,11 +23,16 @@
 #define STR(x) STR2(x)
 using Tree = ObjectTree<LEAF, FAMILY>;
 
+// Sets opts.leaf_size where BuildOptions has it; a no-op for older versions.
+template <class O> static auto set_leaf_size(O& o, int b, int) -> decltype(o.leaf_size = b, void()) { o.leaf_size = b; }
+template <class O> static void set_leaf_size(O&, int, long) {}
+static std::string g_tag;
+
 static size_t heap_bytes() { struct mallinfo2 m = mallinfo2(); return m.uordblks + m.hblkhd; }
 static int g_d, g_N, g_reps = 3;
 static void emit(const char* op, double v, const char* unit, const std::string& extra = "") {
-    std::printf("op=%s family=%s leaf=%s d=%d N=%d value=%.6g unit=%s%s%s\n", op, STR(FAMILY), STR(LEAF), g_d, g_N,
-                v, unit, extra.empty() ? "" : " ", extra.c_str());
+    std::printf("op=%s family=%s leaf=%s d=%d N=%d value=%.6g unit=%s%s%s%s\n", op, STR(FAMILY), STR(LEAF), g_d, g_N,
+                v, unit, g_tag.c_str(), extra.empty() ? "" : " ", extra.c_str());
     std::fflush(stdout);
 }
 
@@ -72,6 +79,10 @@ int main(int argc, char** argv) {
     int threads = argc > 4 ? std::atoi(argv[4]) : 1;
     g_reps = argc > 5 ? std::atoi(argv[5]) : 3;
     BuildOptions bo; bo.num_threads = threads;
+    if (const char* ls = std::getenv("ET_LEAF_SIZE")) {
+        set_leaf_size(bo, std::atoi(ls), 0);
+        g_tag = std::string(" B=") + ls;
+    }
     DistanceOptions dop; dop.num_threads = threads;
 
     auto leaves = make_leaves<LEAF>(g_d, N, 1);
