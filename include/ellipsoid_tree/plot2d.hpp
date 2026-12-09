@@ -1148,14 +1148,28 @@ struct DrawTreeOptions
 
 namespace detail {
 
-inline int heap_depth( int node )
+// Nodes in breadth-first order (root, then each level left to right), with
+// their depths: the drawing order, so deeper volumes are drawn on top.
+template <class Volume>
+inline std::vector<std::pair<int, int>> nodes_by_level( const BVH<Volume>& tree )
 {
-    int depth = 0;
-    for ( int v = node + 1; v > 1; v /= 2 )
+    std::vector<std::pair<int, int>> order; // (node, depth)
+    if ( tree.empty() )
     {
-        depth += 1;
+        return order;
     }
-    return depth;
+    order.reserve(static_cast<std::size_t>(tree.num_nodes()));
+    order.emplace_back(0, 0);
+    for ( std::size_t k = 0; k < order.size(); ++k )
+    {
+        const int b = order[k].first;
+        if ( !tree.is_leaf(b) )
+        {
+            order.emplace_back(tree.left_child(b), order[k].second + 1);
+            order.emplace_back(tree.right_child(b), order[k].second + 1);
+        }
+    }
+    return order;
 }
 
 inline void add_volume( Plot2D& fig, const AABBRef& B, const Style& st )      { fig.add(AABB{B.lo, B.hi}, st); }
@@ -1173,10 +1187,11 @@ void draw_tree( Plot2D& fig, const ObjectTree<Leaf, Volume>& T, DrawTreeOptions 
     {
         throw std::invalid_argument("ellipsoid_tree::draw_tree: tree must be 2D");
     }
-    for ( int b = 0; b < tree.num_nodes(); ++b )
+    for ( const std::pair<int, int>& node_depth : detail::nodes_by_level(tree) )
     {
+        const int  b     = node_depth.first;
         const bool leaf  = tree.is_leaf(b);
-        const int  depth = detail::heap_depth(b);
+        const int  depth = node_depth.second;
         if ( !leaf && opts.max_depth >= 0 && depth > opts.max_depth )
         {
             continue;

@@ -39,7 +39,7 @@ types participate as queries only: `Segment` and `Halfspace`.
 `BallTree<Leaf>` and `EllipsoidTree<Leaf>`, each over leaves of any object
 type — so `BallTree<Point>` is the classical ball tree and
 `EllipsoidTree<Ellipsoid>` an ellipsoid tree over ellipsoids. All of them
-share one heap-layout topology and one set of traversal algorithms; only the
+share one topology and one set of traversal algorithms; only the
 per-node volumes differ. (`SimplexMesh` adds mesh connectivity on top of an
 `AABBTree<Simplex>`.)
 

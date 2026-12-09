@@ -3,16 +3,18 @@
 // Part of ellipsoid_tree — https://github.com/NickAlger/ellipsoid_tree
 
 /// @file
-/// @brief Bounding volume hierarchy core: a heap-layout topology shared by
+/// @brief Bounding volume hierarchy core: a depth-first topology shared by
 /// every tree type, per-node volumes from one family (AABB, Ball or
 /// Ellipsoid), build options, and visitor-based single- and dual-tree traversal.
 ///
 /// A BVH over n leaf objects is a topology plus a volume assignment.
 ///
-/// Topology: a full binary tree in implicit heap layout (node b has children
-/// 2b+1 and 2b+2; 2n-1 nodes; every level full except the last, which fills
-/// left to right) and a permutation from leaf nodes to object indices; node b
-/// owns a contiguous range of the permuted objects. The partition depends only
+/// Topology: a full binary tree with 2n-1 nodes (every level full except the
+/// last, which fills left to right), numbered depth-first: node b's left child
+/// is b+1 and its right child follows the whole left subtree, so every subtree
+/// occupies a contiguous block of node indices and a node sits next to its
+/// first child in memory. A permutation maps leaf nodes to object indices;
+/// node b owns a contiguous range of the permuted objects. The partition depends only
 /// on the objects' center points: each node's range is sorted along the axis
 /// where its centers spread the most and split at heap_left_size. So every
 /// node family, and every rescaling of the objects about their centers, gets
@@ -262,7 +264,7 @@ struct VolumeFamily<Ellipsoid>
 } // end namespace detail
 
 
-/// Bounding volume hierarchy: heap topology, node AABBs and node volumes of
+/// Bounding volume hierarchy: depth-first topology, node AABBs and node volumes of
 /// one family (AABB, Ball or Ellipsoid). Holds no leaf objects; the trees in
 /// object_tree.hpp pair a BVH with leaf storage.
 template <class Volume>
@@ -309,21 +311,29 @@ public:
             return;
         }
 
-        // Leaf boxes, padded; internal boxes are exact unions of their children.
-        const int first_leaf = num_leaves_ - 1;
-        detail::parallel_for(first_leaf, num_nodes_, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+        // Leaf boxes, padded; internal boxes are exact unions of their children
+        // (children have larger indices than their parent, so a reverse sweep
+        // sees children first).
+        detail::parallel_for(0, num_nodes_, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
         {
             for ( std::ptrdiff_t b = aa; b < bb; ++b )
             {
+                if ( !is_leaf(static_cast<int>(b)) )
+                {
+                    continue;
+                }
                 const int e = i2e_(b);
                 leaves.with_leaf_ref(e, [&]( const auto& r ) { detail::ref_box(r, lo_.col(b), hi_.col(b)); });
                 detail::pad_box(lo_.col(b), hi_.col(b), opts_.relative_padding);
             }
         }, opts_.num_threads);
-        for ( int b = first_leaf - 1; b >= 0; --b )
+        for ( int b = num_nodes_ - 1; b >= 0; --b )
         {
-            lo_.col(b) = lo_.col(2 * b + 1).cwiseMin(lo_.col(2 * b + 2));
-            hi_.col(b) = hi_.col(2 * b + 1).cwiseMax(hi_.col(2 * b + 2));
+            if ( !is_leaf(b) )
+            {
+                lo_.col(b) = lo_.col(left_child(b)).cwiseMin(lo_.col(right_child(b)));
+                hi_.col(b) = hi_.col(left_child(b)).cwiseMax(hi_.col(right_child(b)));
+            }
         }
 
         detail::VolumeFamily<Volume>::fit(*this, leaves);
@@ -345,12 +355,13 @@ public:
     /// The options this hierarchy was built with.
     const BuildOptions& options() const { return opts_; }
 
-    /// True when node is a leaf (has no children in the heap layout).
-    bool is_leaf( int node ) const        { return 2 * node + 1 >= num_nodes_; }
-    /// Heap index of node's left child.
-    int  left_child( int node ) const     { return 2 * node + 1; }
-    /// Heap index of node's right child.
-    int  right_child( int node ) const    { return 2 * node + 2; }
+    /// True when node is a leaf (owns exactly one object).
+    bool is_leaf( int node ) const        { return stop_(node) - start_(node) == 1; }
+    /// Index of node's left child (depth-first numbering: node + 1).
+    int  left_child( int node ) const     { return node + 1; }
+    /// Index of node's right child: after the left subtree, whose m leaves
+    /// take 2m - 1 node indices.
+    int  right_child( int node ) const    { return node + 2 * (stop_(node + 1) - start_(node + 1)); }
     /// External object index stored at a leaf node (-1 for internal nodes).
     int  external_index( int node ) const { return i2e_(node); }
     /// Smallest external index of the leaves under a node (lets searches that
@@ -410,8 +421,8 @@ public:
             }
             else
             {
-                stack.push_back(2 * node + 1);
-                stack.push_back(2 * node + 2);
+                stack.push_back(right_child(node));
+                stack.push_back(left_child(node)); // visited first: adjacent in memory
             }
         }
         return true;
@@ -445,14 +456,17 @@ private:
             }
         }, opts_.num_threads);
 
-        // BFS over leaf ranges; children are appended in order, so the list
-        // index of each range is its heap node id.
+        // Depth-first numbering: a subtree with m leaves takes 2m - 1
+        // consecutive indices, so node b's children are b + 1 and
+        // b + 2 * (left leaves). Ranges are split in any order (a work stack).
         start_(0) = 0;
         stop_(0)  = num_leaves_;
-        int next = 1;
         Eigen::VectorXd kmin(dim_), kmax(dim_);
-        for ( int node = 0; node < num_nodes_; ++node )
+        std::vector<int> todo{0};
+        while ( !todo.empty() )
         {
+            const int node = todo.back();
+            todo.pop_back();
             const int s0 = start_(node);
             const int s1 = stop_(node);
             if ( s1 - s0 == 1 )
@@ -482,14 +496,18 @@ private:
                                  const double kb = keys(axis, bb);
                                  return (ka < kb) || (ka == kb && aa < bb); // index tie-break: deterministic
                              });
-            start_(next) = s0;  stop_(next) = mid;  ++next;
-            start_(next) = mid; stop_(next) = s1;   ++next;
+            const int left  = node + 1;
+            const int right = node + 2 * (mid - s0);
+            start_(left)  = s0;  stop_(left)  = mid;
+            start_(right) = mid; stop_(right) = s1;
+            todo.push_back(right);
+            todo.push_back(left);
         }
         min_ext_.resize(num_nodes_);
         for ( int node = num_nodes_ - 1; node >= 0; --node )
         {
-            min_ext_(node) = (i2e_(node) >= 0) ? i2e_(node)
-                                                : std::min(min_ext_(2 * node + 1), min_ext_(2 * node + 2));
+            min_ext_(node) = is_leaf(node) ? i2e_(node)
+                                           : std::min(min_ext_(left_child(node)), min_ext_(right_child(node)));
         }
     }
 
@@ -583,7 +601,7 @@ struct ChildItems
     template <class Fn>
     auto with_item( int k, Fn&& fn ) const
     {
-        const int child = 2 * node + 1 + k;
+        const int child = (k == 0) ? T.left_child(node) : T.right_child(node);
         const std::pair<int, int> range = T.leaf_range(child);
         return VolumeFamily<Volume>::with_node_ref(T, child, [&]( const auto& r )
         {
@@ -835,24 +853,31 @@ inline void VolumeFamily<Ball>::fit( BVH<Ball>& T, const Leaves& leaves )
         st.radius(b) = r;
     };
 
-    const int first_leaf = T.num_leaves() - 1;
-    const int fit_begin  = (opts.fit == FitMode::from_leaves) ? 0 : first_leaf;
-    parallel_for(fit_begin, nn, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+    // From leaves: every node. From children: the leaves here, internal nodes below.
+    const bool all_nodes = (opts.fit == FitMode::from_leaves);
+    parallel_for(0, nn, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
     {
         for ( std::ptrdiff_t b = aa; b < bb; ++b )
         {
-            fit_node(static_cast<int>(b));
+            if ( all_nodes || T.is_leaf(static_cast<int>(b)) )
+            {
+                fit_node(static_cast<int>(b));
+            }
         }
     }, opts.num_threads);
 
     if ( opts.fit == FitMode::from_children )
     {
         // The smallest ball around two balls is closed form (and optimal).
-        for ( int b = first_leaf - 1; b >= 0; --b )
+        for ( int b = nn - 1; b >= 0; --b )
         {
+            if ( T.is_leaf(b) )
+            {
+                continue;
+            }
+            const int L = T.left_child(b), R = T.right_child(b);
             double r = 0.0;
-            merge_balls(st.center.col(2 * b + 1), st.radius(2 * b + 1),
-                        st.center.col(2 * b + 2), st.radius(2 * b + 2), st.center.col(b), r);
+            merge_balls(st.center.col(L), st.radius(L), st.center.col(R), st.radius(R), st.center.col(b), r);
             st.radius(b) = padded_radius(st.center.col(b), r, opts.relative_padding);
         }
     }
@@ -1131,21 +1156,27 @@ inline void VolumeFamily<Ellipsoid>::fit( BVH<Ellipsoid>& T, const Leaves& leave
         fit_ellipsoid(d, opts, items, st.center.col(b), st.Q.col(b), st.lambda.col(b));
     };
 
-    const int first_leaf = T.num_leaves() - 1;
-    const int fit_begin  = (opts.fit == FitMode::from_leaves) ? 0 : first_leaf;
-    parallel_for(fit_begin, nn, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
+    // From leaves: every node. From children: the leaves here, internal nodes below.
+    const bool all_nodes = (opts.fit == FitMode::from_leaves);
+    parallel_for(0, nn, [&]( std::ptrdiff_t aa, std::ptrdiff_t bb )
     {
         for ( std::ptrdiff_t b = aa; b < bb; ++b )
         {
-            fit_node(static_cast<int>(b));
+            if ( all_nodes || T.is_leaf(static_cast<int>(b)) )
+            {
+                fit_node(static_cast<int>(b));
+            }
         }
     }, opts.num_threads);
 
     if ( opts.fit == FitMode::from_children )
     {
-        for ( int b = first_leaf - 1; b >= 0; --b )
+        for ( int b = nn - 1; b >= 0; --b )
         {
-            fit_ellipsoid(d, opts, ChildItems<Ellipsoid>{T, b}, st.center.col(b), st.Q.col(b), st.lambda.col(b));
+            if ( !T.is_leaf(b) )
+            {
+                fit_ellipsoid(d, opts, ChildItems<Ellipsoid>{T, b}, st.center.col(b), st.Q.col(b), st.lambda.col(b));
+            }
         }
     }
 }

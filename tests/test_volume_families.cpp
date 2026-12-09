@@ -187,8 +187,12 @@ TEST_CASE("Ball family fits are tight")
         CHECK(H.volume_store().radius(b) <= half_diag * (1.0 + 1e-6));
     }
     // A leaf ball's node volume is the ball itself (plus padding)
-    for ( int b = H.num_leaves() - 1; b < H.num_nodes(); ++b )
+    for ( int b = 0; b < H.num_nodes(); ++b )
     {
+        if ( !H.is_leaf(b) )
+        {
+            continue;
+        }
         const Ball& B = T.object(H.external_index(b));
         CHECK((H.volume_store().center.col(b) - B.center).norm() < 1e-12);
         CHECK(H.volume_store().radius(b) == doctest::Approx(B.radius).epsilon(1e-6));

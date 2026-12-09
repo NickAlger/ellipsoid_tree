@@ -75,6 +75,15 @@ TEST_CASE("BVH<AABB> structural invariants")
             {
                 CHECK(T.external_index(b) == -1);
                 CHECK(T.right_child(b) < T.num_nodes()); // complete tree: both children exist
+                // Depth-first numbering: children split the parent's range, and a
+                // subtree with m leaves takes the 2m - 1 indices starting at its root.
+                const std::pair<int, int> L = T.leaf_range(T.left_child(b));
+                const std::pair<int, int> R = T.leaf_range(T.right_child(b));
+                CHECK(L.first == range.first);
+                CHECK(L.second == R.first);
+                CHECK(R.second == range.second);
+                CHECK(T.left_child(b) == b + 1);
+                CHECK(T.right_child(b) == b + 2 * (L.second - L.first));
                 for ( int child : {T.left_child(b), T.right_child(b)} )
                 {
                     CHECK((T.node_lo(b).array() <= T.node_lo(child).array()).all());

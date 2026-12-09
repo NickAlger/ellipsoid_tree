@@ -57,7 +57,7 @@ deformable models) and Klosowski et al. (k-DOPs) are the standard references
 for the choice of node volume and for tree-against-tree traversal; Ericson's
 book is the standard practitioner's account of all of it.
 
-**How ellipsoid_tree fits in.** The three tree classes share one heap-layout
+**How ellipsoid_tree fits in.** The three tree classes share one
 topology (a balanced binary tree over the leaves, each node's leaves sorted
 along the axis where their centers spread most and split so that the tree
 is as shallow as possible, as in a complete binary tree) and differ only in
