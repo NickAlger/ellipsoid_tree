@@ -631,25 +631,84 @@ inline bool object_box_meets( const R& r, const VecRef& lo, const VecRef& hi, do
     return boxes_overlap(olo.v, ohi.v, lo, hi);
 }
 
-// Exact test of two objects, screened by their boxes when screen is set.
-template <class RA, class RB>
-inline bool screened_kernel( const RA& ra, const RB& rb, bool screen, double relative_padding )
+// View type of each leaf type.
+template <class Leaf> struct leaf_ref;
+template <> struct leaf_ref<Point>     { using type = PointRef; };
+template <> struct leaf_ref<AABB>      { using type = AABBRef; };
+template <> struct leaf_ref<Ball>      { using type = BallRef; };
+template <> struct leaf_ref<Ellipsoid> { using type = EllipsoidRef; };
+template <> struct leaf_ref<Simplex>   { using type = SimplexRef; };
+
+// Padded boxes of the objects at tree-order positions [first, second),
+// written as (lo, hi) column pairs to out.
+template <class Tree, class H>
+inline void leaf_node_boxes( const Tree& T, const H& bvh, std::pair<int, int> range, double relative_padding,
+                             std::vector<double>& out )
 {
-    if constexpr ( box_screen_pays<RA, RB>::value )
+    const Eigen::Index d = bvh.dim();
+    out.resize(static_cast<std::size_t>(2 * d * (range.second - range.first)));
+    double* p = out.data();
+    for ( int k = range.first; k < range.second; ++k, p += 2 * d )
     {
-        if ( screen )
+        Eigen::Map<Eigen::VectorXd> lo(p, d), hi(p + d, d);
+        T.with_leaf_ref(bvh.object_at(k), [&]( const auto& r ) { ref_box(r, lo, hi); return 0; });
+        pad_box(lo, hi, relative_padding);
+    }
+}
+
+// Object pairs of two leaf nodes for the pair searches: with several
+// objects per leaf node, each object's padded box is computed once and only
+// pairs whose boxes meet go on to the exact test (with one object per leaf
+// node the leaf boxes already did this).
+template <class TA, class TB>
+struct ScreenedLeafPairs
+{
+    const TA& A;
+    const TB& B;
+    double    relative_padding;
+
+    template <class VA, class VB, class OnPair>
+    bool operator()( const BVH<VA>& HA, int a, const BVH<VB>& HB, int b, bool diag, OnPair& on_pair ) const
+    {
+        using RA = typename leaf_ref<typename TA::leaf_type>::type;
+        using RB = typename leaf_ref<typename TB::leaf_type>::type;
+        const std::pair<int, int> ra = HA.leaf_range(a);
+        const std::pair<int, int> rb = HB.leaf_range(b);
+        const long long count = static_cast<long long>(ra.second - ra.first) * (rb.second - rb.first);
+        if ( !box_screen_pays<RA, RB>::value || count <= 1 )
         {
-            const Eigen::Index d = ref_dim(rb);
-            ScratchVec blo(d), bhi(d);
-            ref_box(rb, blo.v, bhi.v);
-            if ( !object_box_meets(ra, blo.v, bhi.v, relative_padding) )
+            return AllLeafPairs{}(HA, a, HB, b, diag, on_pair);
+        }
+        thread_local std::vector<double> boxes_a, boxes_b;
+        leaf_node_boxes(A, HA, ra, relative_padding, boxes_a);
+        if ( !diag )
+        {
+            leaf_node_boxes(B, HB, rb, relative_padding, boxes_b);
+        }
+        const std::vector<double>& bb = diag ? boxes_a : boxes_b;
+        const int d = HA.dim();
+        for ( int i = ra.first; i < ra.second; ++i )
+        {
+            const double* alo = boxes_a.data() + 2 * d * (i - ra.first);
+            const double* ahi = alo + d;
+            for ( int j = (diag ? i + 1 : rb.first); j < rb.second; ++j )
             {
-                return false;
+                const double* blo = bb.data() + 2 * d * (j - rb.first);
+                const double* bhi = blo + d;
+                bool meet = true;
+                for ( int k = 0; k < d && meet; ++k )
+                {
+                    meet = (alo[k] <= bhi[k]) && (blo[k] <= ahi[k]);
+                }
+                if ( meet && !on_pair(HA.object_at(i), HB.object_at(j)) )
+                {
+                    return false;
+                }
             }
         }
+        return true;
     }
-    return kernel(ra, rb);
-}
+};
 
 } // end namespace detail
 
@@ -875,20 +934,20 @@ public:
     {
         return detail::collect_pairs_parallel<true, std::pair<int, int>>(bvh_, bvh_,
             [&]( int a, int b ) { return nodes_might_meet(bvh_, a, bvh_, b); },
-            [&, screen = bvh_.options().leaf_size > 1,
-                pad = bvh_.options().relative_padding]( int ia, int ib, std::vector<std::pair<int, int>>& sink )
+            [&]( int ia, int ib, std::vector<std::pair<int, int>>& sink )
             {
                 const int ii = std::min(ia, ib);
                 const int jj = std::max(ia, ib);
                 const bool hit = with_leaf_ref(ii, [&]( const auto& ra )
                 {
-                    return with_leaf_ref(jj, [&]( const auto& rb ) { return detail::screened_kernel(ra, rb, screen, pad); });
+                    return with_leaf_ref(jj, [&]( const auto& rb ) { return detail::kernel(ra, rb); });
                 });
                 if ( hit )
                 {
                     sink.emplace_back(ii, jj);
                 }
-            }, num_threads);
+            }, num_threads,
+            detail::ScreenedLeafPairs<ObjectTree, ObjectTree>{*this, *this, bvh_.options().relative_padding});
     }
 
     /// Affine (barycentric) coordinates of p with respect to simplex ii (Simplex leaves only).
@@ -1090,19 +1149,19 @@ std::vector<std::pair<int, int>> collision_pairs( const ObjectTree<LA, VA>& A, c
 {
     return detail::collect_pairs_parallel<false, std::pair<int, int>>(A.bvh(), B.bvh(),
         [&]( int a, int b ) { return ObjectTree<LA, VA>::nodes_might_meet(A.bvh(), a, B.bvh(), b); },
-        [&, screen = A.bvh().options().leaf_size > 1 || B.bvh().options().leaf_size > 1,
-            pad = std::max(A.bvh().options().relative_padding, B.bvh().options().relative_padding)]
-        ( int ia, int ib, std::vector<std::pair<int, int>>& sink )
+        [&]( int ia, int ib, std::vector<std::pair<int, int>>& sink )
         {
             const bool hit = A.with_leaf_ref(ia, [&]( const auto& ra )
             {
-                return B.with_leaf_ref(ib, [&]( const auto& rb ) { return detail::screened_kernel(ra, rb, screen, pad); });
+                return B.with_leaf_ref(ib, [&]( const auto& rb ) { return detail::kernel(ra, rb); });
             });
             if ( hit )
             {
                 sink.emplace_back(ia, ib);
             }
-        }, num_threads);
+        }, num_threads,
+        detail::ScreenedLeafPairs<ObjectTree<LA, VA>, ObjectTree<LB, VB>>{
+            A, B, std::max(A.bvh().options().relative_padding, B.bvh().options().relative_padding)});
 }
 
 

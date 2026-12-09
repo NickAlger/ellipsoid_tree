@@ -290,7 +290,7 @@ inline PointPair exact_closest( const PointRef& P, const AABBRef& B )
 inline PointPair exact_closest( const PointRef& P, const BallRef& B )
 {
     const Eigen::VectorXd diff = P.x - B.c;
-    const double dn = diff.norm();
+    const double dn = diff_norm(P.x, B.c); // plain loop: the ranking fast path repeats it exactly
     if ( dn <= B.r )
     {
         return {P.x, P.x};
@@ -1036,6 +1036,23 @@ inline double rank_closest( const RA& A, const RB& B, const DistanceOptions& raw
             acc += t * t;
         }
         return std::sqrt(acc); // 0 exactly when the point is in the box (the kernel's verdict)
+    }
+    else if constexpr ( std::is_same<RA, PointRef>::value && std::is_same<RB, BallRef>::value )
+    {
+        if ( kernel(A, B) )
+        {
+            return 0.0;
+        }
+        // exact_closest's arithmetic: b = c + (r / |x - c|) (x - c), distance |x - b|
+        const double s = B.r / diff_norm(A.x, B.c);
+        double acc = 0.0;
+        for ( Eigen::Index k = 0; k < A.x.size(); ++k )
+        {
+            const double t = A.x(k) - (B.c(k) + s * (A.x(k) - B.c(k)));
+            acc += t * t;
+        }
+        const double d = std::sqrt(acc);
+        return (d > 0.0) ? d : std::numeric_limits<double>::denorm_min(); // disjoint by the exact kernel
     }
     else if constexpr ( has_kernel<RA, RB>::value )
     {

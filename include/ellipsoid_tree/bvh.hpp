@@ -1269,15 +1269,40 @@ inline auto VolumeFamily<Ellipsoid>::with_node_ref( const BVH<Ellipsoid>& T, int
 
 namespace detail {
 
+// Passes every object pair of two leaf nodes (of one, if diag: each
+// unordered pair once) to on_pair(ia, ib); stops when it returns false.
+// Trees can supply their own, e.g. one that screens the pairs first.
+struct AllLeafPairs
+{
+    template <class VA, class VB, class OnPair>
+    bool operator()( const BVH<VA>& A, int a, const BVH<VB>& B, int b, bool diag, OnPair& on_pair ) const
+    {
+        const std::pair<int, int> ra = A.leaf_range(a);
+        const std::pair<int, int> rb = B.leaf_range(b);
+        for ( int i = ra.first; i < ra.second; ++i )
+        {
+            for ( int j = (diag ? i + 1 : rb.first); j < rb.second; ++j )
+            {
+                if ( !on_pair(A.object_at(i), B.object_at(j)) )
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+};
+
 // One step of the simultaneous descent: tests (a, b) and either reports the
-// object pairs of two leaf nodes or pushes the children of the larger node.
+// object pairs of two leaf nodes (through block) or pushes the children of
+// the larger node.
 // For Self (one tree), a diagonal pair (n, n) expands into (L,L), (R,R),
 // (L,R), never (R,L), and a diagonal leaf node reports each pair of its
 // objects once, so each unordered pair of distinct objects is visited at
 // most once.
-template <bool Self, class VA, class VB, class PairPredicate, class Push, class LeafPair>
+template <bool Self, class VA, class VB, class PairPredicate, class Push, class LeafPair, class Block>
 inline bool descend_pair_step( const BVH<VA>& A, const BVH<VB>& B, int a, int b,
-                               PairPredicate& might_hit, Push&& push, LeafPair& on_leaf_pair )
+                               PairPredicate& might_hit, Push&& push, LeafPair& on_leaf_pair, const Block& block )
 {
     if ( Self && a == b )
     {
@@ -1288,18 +1313,7 @@ inline bool descend_pair_step( const BVH<VA>& A, const BVH<VB>& B, int a, int b,
             push(A.left_child(a),  A.right_child(a));
             return true;
         }
-        const std::pair<int, int> ra = A.leaf_range(a);
-        for ( int i = ra.first; i < ra.second; ++i )
-        {
-            for ( int j = i + 1; j < ra.second; ++j )
-            {
-                if ( !on_leaf_pair(A.object_at(i), A.object_at(j)) )
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return block(A, a, B, b, true, on_leaf_pair);
     }
     if ( !might_hit(a, b) )
     {
@@ -1309,19 +1323,7 @@ inline bool descend_pair_step( const BVH<VA>& A, const BVH<VB>& B, int a, int b,
     const bool b_leaf = B.is_leaf(b);
     if ( a_leaf && b_leaf )
     {
-        const std::pair<int, int> ra = A.leaf_range(a);
-        const std::pair<int, int> rb = B.leaf_range(b);
-        for ( int i = ra.first; i < ra.second; ++i )
-        {
-            for ( int j = rb.first; j < rb.second; ++j )
-            {
-                if ( !on_leaf_pair(A.object_at(i), B.object_at(j)) )
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return block(A, a, B, b, false, on_leaf_pair);
     }
     const double size_a = a_leaf ? -1.0 : A.node_measure(a);
     const double size_b = b_leaf ? -1.0 : B.node_measure(b);
@@ -1339,9 +1341,9 @@ inline bool descend_pair_step( const BVH<VA>& A, const BVH<VB>& B, int a, int b,
 }
 
 // Depth-first descent from the node pair (a0, b0).
-template <bool Self, class VA, class VB, class PairPredicate, class LeafPair>
+template <bool Self, class VA, class VB, class PairPredicate, class LeafPair, class Block = AllLeafPairs>
 inline bool descend_pairs_from( const BVH<VA>& A, const BVH<VB>& B, int a0, int b0,
-                                PairPredicate& might_hit, LeafPair& on_leaf_pair )
+                                PairPredicate& might_hit, LeafPair& on_leaf_pair, const Block& block = Block() )
 {
     std::vector<std::pair<int, int>> stack;
     stack.reserve(128);
@@ -1351,7 +1353,7 @@ inline bool descend_pairs_from( const BVH<VA>& A, const BVH<VB>& B, int a0, int 
     {
         const std::pair<int, int> top = stack.back();
         stack.pop_back();
-        if ( !descend_pair_step<Self>(A, B, top.first, top.second, might_hit, push, on_leaf_pair) )
+        if ( !descend_pair_step<Self>(A, B, top.first, top.second, might_hit, push, on_leaf_pair, block) )
         {
             return false;
         }
@@ -1363,10 +1365,11 @@ inline bool descend_pairs_from( const BVH<VA>& A, const BVH<VB>& B, int a0, int 
 // until there are about 32 node pairs per thread; those subtrees are then
 // descended in parallel. on_leaf_pair(ia, ib, sink) appends results to a
 // per-subtree vector; the vectors are concatenated (in frontier order).
-template <bool Self, class Out, class VA, class VB, class PairPredicate, class LeafPair>
+// block hands the object pairs of two leaf nodes to on_leaf_pair.
+template <bool Self, class Out, class VA, class VB, class PairPredicate, class LeafPair, class Block = AllLeafPairs>
 inline std::vector<Out> collect_pairs_parallel( const BVH<VA>& A, const BVH<VB>& B,
                                                 PairPredicate&& might_hit, LeafPair&& on_leaf_pair,
-                                                int num_threads )
+                                                int num_threads, const Block& block = Block() )
 {
     std::vector<Out> out;
     if ( A.empty() || B.empty() )
@@ -1384,7 +1387,7 @@ inline std::vector<Out> collect_pairs_parallel( const BVH<VA>& A, const BVH<VB>&
     if ( nt <= 1 )
     {
         auto cb = leaf_into(out);
-        descend_pairs_from<Self>(A, B, 0, 0, might_hit, cb);
+        descend_pairs_from<Self>(A, B, 0, 0, might_hit, cb, block);
         return out;
     }
     std::vector<std::pair<int, int>> frontier{{0, 0}}, next;
@@ -1396,7 +1399,7 @@ inline std::vector<Out> collect_pairs_parallel( const BVH<VA>& A, const BVH<VB>&
         auto push = [&]( int a, int b ) { next.emplace_back(a, b); };
         for ( const std::pair<int, int>& ab : frontier )
         {
-            descend_pair_step<Self>(A, B, ab.first, ab.second, might_hit, push, cb_out);
+            descend_pair_step<Self>(A, B, ab.first, ab.second, might_hit, push, cb_out, block);
         }
         frontier.swap(next);
     }
@@ -1406,7 +1409,7 @@ inline std::vector<Out> collect_pairs_parallel( const BVH<VA>& A, const BVH<VB>&
         for ( std::ptrdiff_t ii = aa; ii < bb; ++ii )
         {
             auto cb = leaf_into(parts[ii]);
-            descend_pairs_from<Self>(A, B, frontier[ii].first, frontier[ii].second, might_hit, cb);
+            descend_pairs_from<Self>(A, B, frontier[ii].first, frontier[ii].second, might_hit, cb, block);
         }
     }, nt, 1);
     std::size_t total = out.size();

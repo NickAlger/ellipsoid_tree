@@ -143,6 +143,7 @@ template <class QR, class LR>
 struct cheap_rank : std::false_type {};
 template <> struct cheap_rank<PointRef, PointRef> : std::true_type {};
 template <> struct cheap_rank<PointRef, AABBRef>  : std::true_type {};
+template <> struct cheap_rank<PointRef, BallRef>  : std::true_type {};
 
 // Bound on the distance between a query (frame f, view qr) and one object
 // lr of a multi-object leaf node: the node bound, with the object's own
