@@ -13,7 +13,7 @@ def load(path):
         if not line.startswith('op='):
             continue
         kv = dict(t.split('=', 1) for t in line.split())
-        key = (kv['family'], kv['leaf'], kv['d'], kv['op'], int(kv.get('B', '1')))
+        key = (kv['family'], kv['leaf'], kv['d'] + 'D N=' + ('1e6' if int(kv['N']) > 500000 else '1e5'), kv['op'], int(kv.get('B', '1')))
         v = float(kv['value'])
         data[key] = min(v, data.get(key, v))
     return data
@@ -27,7 +27,7 @@ def main():
         ops = sorted({k[3] for k in data if k[:3] == (fam, leaf, d)} - {'memory'})
         if pat:
             ops = [o for o in ops if pat.search(o)]
-        print(f"\n{fam} tree of {leaf}, {d}D   (time relative to leaf_size 1)")
+        print(f"\n{fam} tree of {leaf}, {d}   (time relative to leaf_size 1)")
         print(f"  {'op':<18}" + ''.join(f"{'B=' + str(B):>8}" for B in sizes))
         logs = collections.defaultdict(list)
         for op in ops:

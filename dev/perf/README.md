@@ -187,6 +187,31 @@ rounds, minimum over rounds); `results/c1/` has the raw files.
   suite are only trustworthy to about +-30%; the geometric means are what
   to read.
 
+- **Step 2** (0e04445, 0648e3a, 8d3890d): `BuildOptions::leaf_size`
+  (default 1: trees as before). Leaf nodes hold up to leaf_size objects;
+  a node's topology is one 16-byte record. Three findings shaped it:
+  1. Without per-object bounds, distance queries on expensive leaves ran
+     the exact solver for every object of a reached leaf node (3-6x slower
+     at leaf size 16). Objects of multi-object leaves now get their own
+     bound (box and center line, computed on the fly) and enter the
+     best-first heap individually.
+  2. Without per-object box screening, range queries and pairs ran the
+     exact kernel on every object (simplex queries on point leaves 2.9x
+     slower at 8). Objects are now screened by their padded boxes, computed
+     on the fly; for tree pairs once per leaf-node pair, not per object pair.
+  3. Point-ball ranking needed a closed form to be cheap enough to skip the
+     per-object bound.
+  `sweep_s4.txt` / `sweep_s4_tables.txt` is the leaf-size sweep of the
+  final version (single round: single cases +-30%). Geometric mean over all
+  tree types, leaf size 8 vs 1: build 0.68, knn10 0.69, pairs 0.64-0.99,
+  self pairs 0.74, range queries 0.87-1.03, closest_point 0.92,
+  closest_pair 1.34 (B^2 object pairs per leaf-node pair). By leaf type,
+  queries only: Point 0.82, AABB 0.80, Ball 0.77, Ellipsoid 0.98, Simplex
+  1.03. Memory per object at 8 vs 1, 3D 1e5 box trees: points 172 -> 46 B,
+  ellipsoids 272 -> 146 B, simplices 380 -> 254 B. Weak spots at 8: point
+  location in trees of ellipsoids (2.5x) and simplices (1.4x), where the
+  stored leaf box used to reject almost every object, and closest_pair.
+
 ## Profiling tools
 
 | File | What it shows |

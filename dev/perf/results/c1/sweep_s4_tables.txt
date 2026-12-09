@@ -1,0 +1,735 @@
+
+AABB tree of AABB, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.08    0.64    0.60    0.55
+  closest_ellipsoid     1.00    1.06    0.91    0.98    1.18
+  closest_pair          1.00    1.02    1.06    1.32    5.51
+  closest_point         1.00    1.16    0.85    0.83    0.86
+  collide_ball          1.00    1.06    0.99    1.13    1.21
+  collide_box           1.00    0.90    0.76    0.76    0.80
+  collide_ellipsoid     1.00    1.03    0.86    0.83    0.80
+  collide_point         1.00    1.13    0.75    0.78    0.81
+  collide_simplex       1.00    1.07    0.99    1.05    1.28
+  knn10                 1.00    0.78    0.67    0.63    0.63
+  pairs_ball            1.00    0.87    0.62    0.59    0.77
+  pairs_box             1.00    0.69    0.52    0.55    0.79
+  pairs_ellipsoid       1.00    0.93    0.83    0.82    0.84
+  pairs_point           1.00    0.74    0.54    0.57    0.76
+  pairs_simplex         1.00    1.04    0.93    0.92    0.97
+  self_pairs            1.00    0.74    0.66    0.78    1.13
+  geomean               1.00    0.94    0.77    0.79    0.97
+  memory B/object        152      96      68      54      47
+
+AABB tree of AABB, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.08    2.01    0.83    0.69
+  closest_ellipsoid     1.00    1.12    1.12    1.03    1.44
+  closest_pair          1.00    1.01    1.04    1.59    5.48
+  closest_point         1.00    0.99    1.06    0.88    1.25
+  collide_ball          1.00    1.13    1.17    1.33    1.44
+  collide_box           1.00    1.04    0.97    0.86    0.89
+  collide_ellipsoid     1.00    0.94    0.82    0.81    0.69
+  collide_point         1.00    1.13    1.87    1.00    1.07
+  collide_simplex       1.00    0.94    0.97    0.99    0.98
+  knn10                 1.00    1.18    0.78    0.59    0.53
+  pairs_ball            1.00    0.91    0.84    0.74    0.75
+  pairs_box             1.00    0.61    0.58    0.50    0.60
+  pairs_ellipsoid       1.00    1.03    1.14    0.88    0.87
+  pairs_point           1.00    0.84    0.76    0.64    0.86
+  pairs_simplex         1.00    1.00    1.07    0.94    1.05
+  self_pairs            1.00    0.67    0.59    0.68    0.89
+  geomean               1.00    0.96    0.99    0.86    1.00
+  memory B/object        200     128      92      74      65
+
+AABB tree of AABB, 3D N=1e6   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.89    0.79    0.71    0.69
+  closest_ellipsoid     1.00    0.93    0.99    1.08    1.25
+  closest_pair          1.00    0.98    1.02    1.74    4.55
+  closest_point         1.00    0.92    1.03    0.95    0.93
+  collide_ball          1.00    1.02    1.13    1.19    1.37
+  collide_box           1.00    0.77    0.71    0.72    0.77
+  collide_ellipsoid     1.00    1.10    0.89    0.83    0.82
+  collide_point         1.00    0.85    0.82    0.80    0.89
+  collide_simplex       1.00    1.03    0.99    1.06    1.06
+  knn10                 1.00    0.80    0.80    0.74    0.69
+  pairs_ball            1.00    0.78    0.76    0.84    0.83
+  pairs_box             1.00    0.65    0.61    0.66    0.91
+  pairs_ellipsoid       1.00    0.97    1.00    0.92    0.95
+  pairs_point           1.00    0.74    0.66    0.73    1.13
+  pairs_simplex         1.00    1.05    1.00    1.02    1.00
+  self_pairs            1.00    0.75    0.78    0.93    1.25
+  geomean               1.00    0.88    0.86    0.90    1.05
+  memory B/object        200     128      92      74      65
+
+AABB tree of Ball, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.72    0.98    0.68    0.79
+  closest_ellipsoid     1.00    1.07    0.96    1.01    1.18
+  closest_pair          1.00    1.28    1.17    2.30    6.30
+  closest_point         1.00    1.04    0.84    0.82    0.86
+  collide_ball          1.00    0.83    0.89    0.85    1.21
+  collide_box           1.00    1.02    1.21    1.12    1.98
+  collide_ellipsoid     1.00    0.80    0.73    0.74    0.68
+  collide_point         1.00    0.86    0.88    0.73    1.05
+  collide_simplex       1.00    1.01    1.06    1.17    1.18
+  knn10                 1.00    1.08    0.71    0.74    0.75
+  pairs_ball            1.00    0.86    0.74    0.74    0.77
+  pairs_box             1.00    0.91    0.92    0.79    0.86
+  pairs_ellipsoid       1.00    1.02    1.08    0.94    0.95
+  pairs_point           1.00    0.65    0.45    0.34    0.52
+  pairs_simplex         1.00    1.07    1.14    0.96    0.96
+  self_pairs            1.00    0.81    0.67    0.63    0.63
+  geomean               1.00    0.93    0.88    0.84    1.03
+  memory B/object        144      88      60      46      39
+
+AABB tree of Ball, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.86    0.82    0.66    0.61
+  closest_ellipsoid     1.00    0.96    1.00    1.01    1.16
+  closest_pair          1.00    1.00    1.01    1.18    3.01
+  closest_point         1.00    0.94    0.92    0.88    0.86
+  collide_ball          1.00    1.14    1.27    1.24    1.51
+  collide_box           1.00    1.26    1.37    1.57    2.14
+  collide_ellipsoid     1.00    1.07    0.90    0.78    0.77
+  collide_point         1.00    0.91    0.78    0.70    0.68
+  collide_simplex       1.00    1.08    1.09    1.18    1.32
+  knn10                 1.00    0.85    1.31    0.71    0.60
+  pairs_ball            1.00    0.89    0.75    0.71    0.74
+  pairs_box             1.00    0.94    0.82    0.78    0.85
+  pairs_ellipsoid       1.00    0.98    0.90    0.91    0.89
+  pairs_point           1.00    0.65    0.42    0.34    0.79
+  pairs_simplex         1.00    1.09    1.16    1.09    1.01
+  self_pairs            1.00    0.85    0.66    0.61    0.61
+  geomean               1.00    0.96    0.91    0.85    0.98
+  memory B/object        184     112      76      58      49
+
+AABB tree of Ball, 3D N=1e6   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.65    0.74    0.64    0.49
+  closest_ellipsoid     1.00    1.09    1.11    1.02    1.18
+  closest_pair          1.00    0.99    1.02    1.21    3.23
+  closest_point         1.00    0.87    0.83    0.86    0.70
+  collide_ball          1.00    0.97    1.02    1.13    1.27
+  collide_box           1.00    1.06    1.37    1.30    1.41
+  collide_ellipsoid     1.00    0.99    0.90    0.80    0.79
+  collide_point         1.00    0.65    0.75    0.63    0.52
+  collide_simplex       1.00    1.07    1.14    1.11    1.27
+  knn10                 1.00    1.12    0.87    0.63    0.69
+  pairs_ball            1.00    0.93    0.89    0.79    0.90
+  pairs_box             1.00    1.08    0.98    0.96    1.20
+  pairs_ellipsoid       1.00    1.06    1.03    0.96    1.08
+  pairs_point           1.00    0.81    0.56    0.48    0.75
+  pairs_simplex         1.00    1.13    1.00    1.00    0.99
+  self_pairs            1.00    0.86    0.73    0.64    0.62
+  geomean               1.00    0.95    0.91    0.85    0.95
+  memory B/object        184     112      76      58      49
+
+AABB tree of Ellipsoid, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.75    0.72    0.62    0.61
+  closest_ellipsoid     1.00    0.89    0.89    0.92    1.02
+  closest_pair          1.00    1.03    1.03    1.43    5.30
+  closest_point         1.00    0.93    1.00    1.19    1.86
+  collide_ball          1.00    0.81    0.80    0.81    0.89
+  collide_box           1.00    1.12    1.13    1.19    1.32
+  collide_ellipsoid     1.00    1.06    0.93    0.85    0.83
+  collide_point         1.00    1.00    1.11    1.29    1.65
+  collide_simplex       1.00    1.01    1.07    1.06    1.14
+  knn10                 1.00    0.78    0.74    0.76    0.80
+  pairs_ball            1.00    0.94    0.86    0.85    0.88
+  pairs_box             1.00    0.95    0.87    0.86    0.86
+  pairs_ellipsoid       1.00    0.89    0.78    0.76    0.77
+  pairs_point           1.00    0.76    0.71    0.71    0.76
+  pairs_simplex         1.00    1.04    0.92    0.90    0.96
+  self_pairs            1.00    0.93    0.81    0.75    0.75
+  geomean               1.00    0.93    0.89    0.91    1.07
+  memory B/object        184     128     100      86      79
+
+AABB tree of Ellipsoid, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.83    0.78    0.90    0.76
+  closest_ellipsoid     1.00    0.85    0.87    1.05    1.25
+  closest_pair          1.00    1.06    1.10    1.45    2.66
+  closest_point         1.00    1.00    1.06    1.38    1.76
+  collide_ball          1.00    1.00    1.08    1.11    1.29
+  collide_box           1.00    1.17    1.32    1.66    1.92
+  collide_ellipsoid     1.00    1.07    1.04    0.91    0.87
+  collide_point         1.00    1.07    1.44    2.52    2.11
+  collide_simplex       1.00    1.08    1.21    1.21    1.21
+  knn10                 1.00    0.93    1.07    1.21    1.24
+  pairs_ball            1.00    1.10    0.93    0.93    0.90
+  pairs_box             1.00    1.14    1.02    1.04    0.91
+  pairs_ellipsoid       1.00    1.13    0.98    0.97    0.94
+  pairs_point           1.00    0.94    0.94    0.97    1.00
+  pairs_simplex         1.00    1.09    1.02    1.05    0.99
+  self_pairs            1.00    1.01    0.96    0.92    0.81
+  geomean               1.00    1.02    1.04    1.16    1.20
+  memory B/object        272     200     164     146     137
+
+AABB tree of Ellipsoid, 3D N=1e6   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.06    0.91    0.99    1.00
+  closest_ellipsoid     1.00    0.76    0.86    0.90    1.04
+  closest_pair          1.00    0.66    0.75    1.12    3.61
+  closest_point         1.00    0.88    1.19    1.32    1.79
+  collide_ball          1.00    1.11    1.13    1.22    1.37
+  collide_box           1.00    1.29    1.30    1.68    1.72
+  collide_ellipsoid     1.00    1.16    1.05    0.82    0.85
+  collide_point         1.00    1.24    1.41    1.76    2.28
+  collide_simplex       1.00    1.15    1.36    1.16    1.24
+  knn10                 1.00    0.81    1.18    0.88    1.28
+  pairs_ball            1.00    0.95    1.03    1.08    1.06
+  pairs_box             1.00    0.88    0.86    1.00    0.88
+  pairs_ellipsoid       1.00    1.13    0.98    0.99    1.07
+  pairs_point           1.00    0.77    0.83    1.04    1.04
+  pairs_simplex         1.00    1.03    1.00    1.08    1.11
+  self_pairs            1.00    0.97    0.89    0.84    0.82
+  geomean               1.00    0.97    1.03    1.09    1.27
+  memory B/object        272     200     164     146     137
+
+AABB tree of Point, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.81    0.76    0.84    0.61
+  closest_ellipsoid     1.00    1.07    1.08    1.18    1.41
+  closest_pair          1.00    0.85    0.83    0.79    1.22
+  closest_point         1.00    1.02    0.96    0.92    1.08
+  collide_ball          1.00    1.02    0.94    1.16    0.83
+  collide_box           1.00    0.95    1.08    1.34    1.00
+  collide_ellipsoid     1.00    1.14    1.05    1.14    1.00
+  collide_point         1.00    0.97    1.07    1.60    1.02
+  collide_simplex       1.00    1.24    1.25    1.15    1.33
+  knn10                 1.00    1.06    0.94    0.85    0.87
+  pairs_ball            1.00    0.90    0.57    0.87    0.91
+  pairs_box             1.00    0.98    0.90    0.93    1.30
+  pairs_ellipsoid       1.00    1.12    1.22    1.16    1.75
+  pairs_point           1.00    1.19    1.03    0.92    1.19
+  pairs_simplex         1.00    1.18    1.23    1.31    1.57
+  self_pairs            1.00    1.34    0.85    0.84    1.37
+  geomean               1.00    1.04    0.97    1.04    1.12
+  memory B/object        132      76      48      34      27
+
+AABB tree of Point, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.75    0.67    0.57    0.51
+  closest_ellipsoid     1.00    0.68    0.68    0.73    0.87
+  closest_pair          1.00    0.79    0.70    0.84    1.39
+  closest_point         1.00    0.93    0.82    0.71    0.69
+  collide_ball          1.00    0.74    0.64    0.55    0.49
+  collide_box           1.00    0.70    0.67    0.65    0.66
+  collide_ellipsoid     1.00    0.88    0.79    0.73    0.69
+  collide_point         1.00    0.86    0.88    0.83    0.80
+  collide_simplex       1.00    1.14    0.94    0.97    1.05
+  knn10                 1.00    0.83    0.64    0.59    0.54
+  pairs_ball            1.00    0.56    0.38    0.36    0.90
+  pairs_box             1.00    0.65    0.63    0.71    1.26
+  pairs_ellipsoid       1.00    1.01    1.06    1.15    1.72
+  pairs_point           1.00    0.91    0.70    0.64    0.83
+  pairs_simplex         1.00    1.08    1.12    1.25    1.44
+  self_pairs            1.00    0.65    0.37    0.42    0.68
+  geomean               1.00    0.81    0.70    0.70    0.85
+  memory B/object        172     100      64      46      37
+
+AABB tree of Point, 3D N=1e6   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.90    0.75    0.65    0.67
+  closest_ellipsoid     1.00    0.92    1.13    1.06    1.75
+  closest_pair          1.00    0.76    0.69    0.85    1.24
+  closest_point         1.00    0.81    0.87    0.70    0.78
+  collide_ball          1.00    0.85    0.82    0.54    0.74
+  collide_box           1.00    1.25    1.13    0.84    0.94
+  collide_ellipsoid     1.00    0.98    0.96    0.84    1.00
+  collide_point         1.00    1.33    1.06    1.14    1.07
+  collide_simplex       1.00    0.96    1.10    1.05    1.28
+  knn10                 1.00    0.72    0.76    0.55    0.73
+  pairs_ball            1.00    0.77    0.89    0.82    1.43
+  pairs_box             1.00    0.92    1.18    1.23    2.14
+  pairs_ellipsoid       1.00    0.96    1.44    1.37    1.62
+  pairs_point           1.00    0.99    1.47    1.27    3.25
+  pairs_simplex         1.00    1.09    1.88    1.66    2.04
+  self_pairs            1.00    0.93    0.63    0.58    0.94
+  geomean               1.00    0.93    1.00    0.90    1.22
+  memory B/object        172     100      64      46      37
+
+AABB tree of Simplex, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.02    0.95    0.90    0.87
+  closest_ellipsoid     1.00    0.98    1.09    0.91    1.09
+  closest_pair          1.00    1.01    1.12    1.68    4.39
+  closest_point         1.00    1.09    1.15    1.11    1.43
+  collide_ball          1.00    1.39    1.09    1.16    1.16
+  collide_box           1.00    1.17    1.22    1.12    1.29
+  collide_ellipsoid     1.00    1.28    0.98    0.94    0.99
+  collide_point         1.00    1.20    1.29    1.34    1.90
+  collide_simplex       1.00    1.17    1.14    1.37    1.42
+  knn10                 1.00    1.07    1.07    0.96    1.03
+  pairs_ball            1.00    1.02    0.95    1.22    1.01
+  pairs_box             1.00    1.04    0.97    1.07    0.99
+  pairs_ellipsoid       1.00    1.05    1.10    0.95    1.08
+  pairs_point           1.00    1.10    0.96    0.98    1.09
+  pairs_simplex         1.00    1.04    1.05    0.96    1.01
+  self_pairs            1.00    1.19    0.93    1.07    0.96
+  geomean               1.00    1.11    1.06    1.09    1.23
+  memory B/object        244     188     160     146     139
+
+AABB tree of Simplex, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.92    0.94    0.88    0.83
+  closest_ellipsoid     1.00    0.86    0.83    0.88    0.93
+  closest_pair          1.00    1.05    1.17    1.83    5.87
+  closest_point         1.00    0.92    0.94    1.09    1.83
+  collide_ball          1.00    0.87    0.90    0.90    0.96
+  collide_box           1.00    0.97    1.07    0.98    1.00
+  collide_ellipsoid     1.00    1.03    0.91    1.01    0.96
+  collide_point         1.00    1.15    1.26    1.40    1.69
+  collide_simplex       1.00    1.04    1.04    1.59    1.23
+  knn10                 1.00    1.03    0.86    0.88    0.98
+  pairs_ball            1.00    1.03    1.02    0.94    0.93
+  pairs_box             1.00    1.06    1.15    0.97    1.01
+  pairs_ellipsoid       1.00    1.00    1.00    0.94    1.22
+  pairs_point           1.00    0.98    0.92    0.95    1.00
+  pairs_simplex         1.00    1.03    1.17    0.96    1.03
+  self_pairs            1.00    0.91    0.85    0.95    0.81
+  geomean               1.00    0.99    0.99    1.04    1.18
+  memory B/object        380     308     272     254     245
+
+AABB tree of Simplex, 3D N=1e6   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.97    1.12    0.88    0.76
+  closest_ellipsoid     1.00    1.17    0.81    0.82    0.86
+  closest_pair          1.00    1.23    1.16    1.72    4.04
+  closest_point         1.00    0.82    0.85    0.99    1.11
+  collide_ball          1.00    1.03    1.20    1.13    1.14
+  collide_box           1.00    1.03    1.29    1.08    1.07
+  collide_ellipsoid     1.00    0.94    0.94    0.94    0.83
+  collide_point         1.00    1.29    1.31    1.39    1.54
+  collide_simplex       1.00    0.96    0.99    1.08    1.10
+  knn10                 1.00    0.87    0.72    0.73    0.77
+  pairs_ball            1.00    1.19    1.07    1.03    0.99
+  pairs_box             1.00    1.13    1.04    1.11    1.04
+  pairs_ellipsoid       1.00    1.17    0.99    1.01    0.96
+  pairs_point           1.00    0.91    1.06    1.09    1.11
+  pairs_simplex         1.00    1.21    0.99    1.02    0.95
+  self_pairs            1.00    1.04    0.96    0.93    0.88
+  geomean               1.00    1.05    1.02    1.04    1.08
+  memory B/object        380     308     272     254     245
+
+Ball tree of AABB, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.06    1.22    0.78    0.72
+  closest_ellipsoid     1.00    0.91    0.87    0.95    1.06
+  closest_pair          1.00    1.02    1.09    1.37    5.91
+  closest_point         1.00    0.94    0.88    1.16    0.80
+  collide_ball          1.00    1.67    1.89    1.41    1.66
+  collide_box           1.00    0.97    1.05    0.82    0.84
+  collide_ellipsoid     1.00    1.14    0.98    0.84    0.81
+  collide_point         1.00    1.05    1.13    1.00    1.06
+  collide_simplex       1.00    1.13    0.91    0.79    0.78
+  knn10                 1.00    0.60    0.51    0.47    0.46
+  pairs_ball            1.00    0.93    0.78    0.76    0.82
+  pairs_box             1.00    0.70    0.55    0.60    0.82
+  pairs_ellipsoid       1.00    1.19    0.92    0.89    0.89
+  pairs_point           1.00    0.82    0.65    0.68    0.89
+  pairs_simplex         1.00    1.02    0.98    1.04    0.97
+  self_pairs            1.00    0.76    0.73    0.84    1.23
+  geomean               1.00    0.97    0.90    0.87    1.00
+  memory B/object        200     120      80      60      50
+
+Ball tree of AABB, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.04    1.17    0.69    0.59
+  closest_ellipsoid     1.00    1.45    1.00    1.00    1.24
+  closest_pair          1.00    1.02    1.04    1.64    6.01
+  closest_point         1.00    1.30    0.89    0.83    0.86
+  collide_ball          1.00    1.64    1.37    1.54    1.78
+  collide_box           1.00    0.88    0.79    0.75    0.74
+  collide_ellipsoid     1.00    1.31    0.96    0.81    0.72
+  collide_point         1.00    0.96    0.99    0.98    1.08
+  collide_simplex       1.00    1.08    0.85    0.79    0.76
+  knn10                 1.00    0.80    0.72    0.51    0.56
+  pairs_ball            1.00    0.90    0.78    0.76    0.77
+  pairs_box             1.00    0.69    0.54    0.58    0.78
+  pairs_ellipsoid       1.00    1.06    0.99    0.90    1.11
+  pairs_point           1.00    0.82    0.64    0.71    0.93
+  pairs_simplex         1.00    1.10    1.03    1.06    0.98
+  self_pairs            1.00    0.83    0.82    1.13    1.30
+  geomean               1.00    1.03    0.89    0.87    1.02
+  memory B/object        264     160     108      82      69
+
+Ball tree of Ball, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.04    0.67    0.55    0.46
+  closest_ellipsoid     1.00    0.91    0.91    0.97    1.12
+  closest_pair          1.00    1.01    1.15    2.01    6.30
+  closest_point         1.00    0.82    0.80    0.77    0.72
+  collide_ball          1.00    1.33    1.07    1.24    1.35
+  collide_box           1.00    1.22    0.98    1.04    1.11
+  collide_ellipsoid     1.00    1.05    0.90    0.86    0.77
+  collide_point         1.00    0.93    0.75    0.70    0.67
+  collide_simplex       1.00    1.10    0.88    0.98    0.71
+  knn10                 1.00    0.65    0.59    0.50    0.48
+  pairs_ball            1.00    0.82    0.72    0.69    0.73
+  pairs_box             1.00    0.89    0.76    0.75    0.78
+  pairs_ellipsoid       1.00    0.93    1.38    0.89    0.88
+  pairs_point           1.00    0.67    0.36    0.30    0.40
+  pairs_simplex         1.00    0.70    0.68    0.69    0.68
+  self_pairs            1.00    0.88    0.66    0.64    0.62
+  geomean               1.00    0.92    0.79    0.78    0.83
+  memory B/object        192     112      72      52      42
+
+Ball tree of Ball, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.98    0.70    0.51    0.42
+  closest_ellipsoid     1.00    0.90    1.09    0.95    1.13
+  closest_pair          1.00    0.97    1.02    1.16    3.06
+  closest_point         1.00    1.14    1.20    0.81    0.78
+  collide_ball          1.00    1.20    1.19    1.32    1.55
+  collide_box           1.00    1.15    1.35    1.14    1.27
+  collide_ellipsoid     1.00    1.10    0.92    0.78    0.73
+  collide_point         1.00    0.85    0.77    0.65    0.61
+  collide_simplex       1.00    1.11    0.92    0.76    0.69
+  knn10                 1.00    0.63    0.56    0.49    0.45
+  pairs_ball            1.00    0.95    1.00    0.86    1.00
+  pairs_box             1.00    0.96    1.45    0.83    0.95
+  pairs_ellipsoid       1.00    1.29    0.99    0.99    1.01
+  pairs_point           1.00    0.62    0.66    0.34    0.50
+  pairs_simplex         1.00    0.90    1.03    0.87    0.88
+  self_pairs            1.00    0.90    0.97    0.76    0.82
+  geomean               1.00    0.96    0.96    0.78    0.87
+  memory B/object        248     144      92      66      53
+
+Ball tree of Ellipsoid, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.06    0.87    0.70    0.61
+  closest_ellipsoid     1.00    0.94    1.07    1.08    1.21
+  closest_pair          1.00    0.81    0.81    1.16    3.85
+  closest_point         1.00    1.02    1.07    1.15    1.46
+  collide_ball          1.00    1.11    1.20    1.23    1.40
+  collide_box           1.00    1.11    1.16    1.19    1.29
+  collide_ellipsoid     1.00    1.04    0.95    0.86    0.96
+  collide_point         1.00    1.12    1.90    1.42    1.83
+  collide_simplex       1.00    1.01    0.92    0.85    0.93
+  knn10                 1.00    0.98    0.99    1.20    1.07
+  pairs_ball            1.00    1.03    1.01    0.98    1.00
+  pairs_box             1.00    1.03    1.00    1.06    0.95
+  pairs_ellipsoid       1.00    1.05    1.06    0.97    0.98
+  pairs_point           1.00    0.84    0.84    1.12    0.98
+  pairs_simplex         1.00    1.04    1.04    1.01    1.05
+  self_pairs            1.00    1.00    0.98    0.92    0.88
+  geomean               1.00    1.01    1.03    1.04    1.16
+  memory B/object        232     152     112      92      82
+
+Ball tree of Ellipsoid, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.99    0.89    0.61    0.55
+  closest_ellipsoid     1.00    1.09    0.85    0.91    1.02
+  closest_pair          1.00    1.01    1.05    1.34    2.69
+  closest_point         1.00    0.74    0.67    0.75    0.94
+  collide_ball          1.00    1.06    1.42    1.33    1.48
+  collide_box           1.00    0.94    1.10    1.37    1.17
+  collide_ellipsoid     1.00    0.99    0.91    0.92    0.82
+  collide_point         1.00    0.91    1.26    2.10    1.70
+  collide_simplex       1.00    0.99    0.90    0.94    0.84
+  knn10                 1.00    0.94    0.79    0.79    0.84
+  pairs_ball            1.00    0.97    0.86    0.85    0.93
+  pairs_box             1.00    1.00    1.03    1.05    0.92
+  pairs_ellipsoid       1.00    1.51    1.12    0.97    0.98
+  pairs_point           1.00    0.90    0.80    0.87    1.00
+  pairs_simplex         1.00    1.30    0.89    0.84    0.85
+  self_pairs            1.00    0.94    0.88    0.85    1.04
+  geomean               1.00    1.00    0.95    0.99    1.04
+  memory B/object        336     232     180     154     141
+
+Ball tree of Point, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.94    0.80    0.71    0.87
+  closest_ellipsoid     1.00    1.13    1.12    1.26    1.29
+  closest_pair          1.00    0.65    0.62    0.79    1.61
+  closest_point         1.00    1.08    1.01    0.90    0.86
+  collide_ball          1.00    0.82    0.78    0.76    0.65
+  collide_box           1.00    0.83    0.77    0.75    0.69
+  collide_ellipsoid     1.00    1.00    0.97    0.95    0.92
+  collide_point         1.00    0.93    0.85    0.91    0.90
+  collide_simplex       1.00    1.01    0.92    0.88    0.83
+  knn10                 1.00    0.86    0.74    0.67    0.63
+  pairs_ball            1.00    0.73    0.56    0.44    0.74
+  pairs_box             1.00    0.86    0.87    0.88    1.02
+  pairs_ellipsoid       1.00    0.72    0.78    0.77    1.16
+  pairs_point           1.00    1.10    1.12    0.85    0.86
+  pairs_simplex         1.00    1.08    1.18    1.20    1.29
+  self_pairs            1.00    0.81    0.53    0.80    1.10
+  geomean               1.00    0.90    0.83    0.82    0.93
+  memory B/object        180     100      60      40      30
+
+Ball tree of Point, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.80    0.68    0.77    0.53
+  closest_ellipsoid     1.00    1.06    1.07    1.10    1.29
+  closest_pair          1.00    0.70    0.68    0.92    2.03
+  closest_point         1.00    0.97    0.87    0.79    0.74
+  collide_ball          1.00    0.66    0.58    0.51    0.47
+  collide_box           1.00    0.66    0.61    0.55    0.52
+  collide_ellipsoid     1.00    0.83    0.76    0.73    0.71
+  collide_point         1.00    0.76    0.76    0.74    0.72
+  collide_simplex       1.00    1.02    0.95    0.87    0.94
+  knn10                 1.00    0.92    0.75    0.65    0.56
+  pairs_ball            1.00    0.72    0.51    0.46    0.70
+  pairs_box             1.00    0.95    0.91    1.01    1.39
+  pairs_ellipsoid       1.00    1.10    1.16    1.30    1.54
+  pairs_point           1.00    0.96    0.74    0.69    1.22
+  pairs_simplex         1.00    1.19    1.31    1.47    1.70
+  self_pairs            1.00    0.80    0.52    0.59    1.22
+  geomean               1.00    0.87    0.78    0.78    0.92
+  memory B/object        236     132      80      54      41
+
+Ball tree of Simplex, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.66    0.64    0.52    0.46
+  closest_ellipsoid     1.00    1.28    1.05    0.94    1.01
+  closest_pair          1.00    1.02    1.22    1.81    4.66
+  closest_point         1.00    1.41    1.34    1.03    1.15
+  collide_ball          1.00    1.04    1.08    1.18    1.35
+  collide_box           1.00    1.04    1.04    1.32    1.47
+  collide_ellipsoid     1.00    1.03    0.95    0.91    1.14
+  collide_point         1.00    0.92    1.03    1.20    1.96
+  collide_simplex       1.00    1.10    0.90    0.83    0.98
+  knn10                 1.00    1.31    0.91    0.91    0.96
+  pairs_ball            1.00    1.10    1.01    0.90    1.25
+  pairs_box             1.00    0.84    0.81    0.81    0.93
+  pairs_ellipsoid       1.00    1.27    1.08    1.01    1.01
+  pairs_point           1.00    0.80    0.86    0.89    0.95
+  pairs_simplex         1.00    1.54    1.05    0.98    0.99
+  self_pairs            1.00    0.97    0.93    1.11    1.18
+  geomean               1.00    1.06    0.98    0.99    1.18
+  memory B/object        292     212     172     152     142
+
+Ball tree of Simplex, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.92    0.77    0.75    0.69
+  closest_ellipsoid     1.00    0.82    1.03    0.87    0.94
+  closest_pair          1.00    1.06    1.17    1.86    4.76
+  closest_point         1.00    0.89    0.90    1.12    1.08
+  collide_ball          1.00    0.96    0.99    1.14    1.10
+  collide_box           1.00    1.06    1.00    1.00    1.28
+  collide_ellipsoid     1.00    1.02    0.93    0.95    0.92
+  collide_point         1.00    1.21    1.58    1.32    1.72
+  collide_simplex       1.00    0.98    1.01    0.83    0.81
+  knn10                 1.00    0.81    0.88    0.78    0.80
+  pairs_ball            1.00    1.02    1.01    0.99    0.98
+  pairs_box             1.00    0.99    0.97    0.98    1.06
+  pairs_ellipsoid       1.00    0.96    1.05    0.89    0.87
+  pairs_point           1.00    0.99    0.95    1.04    1.15
+  pairs_simplex         1.00    1.03    1.12    1.37    0.99
+  self_pairs            1.00    1.04    0.99    0.99    1.01
+  geomean               1.00    0.98    1.01    1.03    1.10
+  memory B/object        444     340     288     262     249
+
+Ellipsoid tree of AABB, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.01    0.71    0.56    0.66
+  closest_ellipsoid     1.00    1.12    0.98    1.10    0.99
+  closest_pair          1.00    1.02    1.05    1.26    4.59
+  closest_point         1.00    0.80    0.85    0.74    0.63
+  collide_ball          1.00    1.03    1.04    0.72    1.09
+  collide_box           1.00    1.06    0.85    0.60    0.83
+  collide_ellipsoid     1.00    0.91    1.10    0.83    1.34
+  collide_point         1.00    1.32    0.95    0.80    1.22
+  collide_simplex       1.00    0.91    0.77    0.69    0.97
+  knn10                 1.00    1.07    0.50    0.45    0.41
+  pairs_ball            1.00    1.02    0.55    0.52    0.46
+  pairs_box             1.00    0.61    0.39    0.34    0.51
+  pairs_ellipsoid       1.00    1.04    0.76    0.70    0.66
+  pairs_point           1.00    0.66    0.45    0.40    0.61
+  pairs_simplex         1.00    0.78    0.76    0.75    0.65
+  self_pairs            1.00    0.64    0.47    0.48    0.87
+  geomean               1.00    0.92    0.72    0.64    0.84
+  memory B/object        280     160     100      70      55
+
+Ellipsoid tree of AABB, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.91    0.64    0.55    0.40
+  closest_ellipsoid     1.00    0.94    1.05    1.10    1.15
+  closest_pair          1.00    0.98    1.03    1.47    4.61
+  closest_point         1.00    0.94    1.03    1.12    0.78
+  collide_ball          1.00    1.05    0.82    0.85    0.68
+  collide_box           1.00    0.86    0.65    0.62    0.39
+  collide_ellipsoid     1.00    0.67    0.65    0.65    0.62
+  collide_point         1.00    0.76    0.71    0.96    0.65
+  collide_simplex       1.00    0.86    0.78    0.69    0.62
+  knn10                 1.00    0.79    0.72    0.58    0.57
+  pairs_ball            1.00    0.63    0.48    0.34    0.39
+  pairs_box             1.00    0.63    0.40    0.31    0.35
+  pairs_ellipsoid       1.00    0.71    0.56    0.50    0.49
+  pairs_point           1.00    0.73    0.51    0.42    0.45
+  pairs_simplex         1.00    0.85    0.84    0.79    0.75
+  self_pairs            1.00    0.69    0.50    0.52    0.57
+  geomean               1.00    0.80    0.68    0.65    0.64
+  memory B/object        440     248     152     104      80
+
+Ellipsoid tree of Ball, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.90    0.76    0.46    0.32
+  closest_ellipsoid     1.00    0.93    1.05    0.95    1.09
+  closest_pair          1.00    1.00    1.11    1.70    4.00
+  closest_point         1.00    0.95    0.97    0.84    0.83
+  collide_ball          1.00    0.84    0.62    0.51    0.47
+  collide_box           1.00    0.73    0.52    0.45    0.41
+  collide_ellipsoid     1.00    0.77    0.76    0.66    0.67
+  collide_point         1.00    0.84    0.74    0.66    0.61
+  collide_simplex       1.00    1.02    0.99    0.69    0.63
+  knn10                 1.00    0.74    0.80    0.57    0.56
+  pairs_ball            1.00    0.55    0.43    0.33    0.32
+  pairs_box             1.00    0.76    0.42    0.36    0.35
+  pairs_ellipsoid       1.00    0.93    0.80    0.74    0.75
+  pairs_point           1.00    0.63    0.45    0.25    0.27
+  pairs_simplex         1.00    0.98    0.98    0.85    0.84
+  self_pairs            1.00    0.68    0.43    0.32    0.31
+  geomean               1.00    0.82    0.70    0.58    0.59
+  memory B/object        272     152      92      62      47
+
+Ellipsoid tree of Ball, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.03    0.67    0.52    0.32
+  closest_ellipsoid     1.00    0.98    1.01    0.96    1.11
+  closest_pair          1.00    1.01    1.02    1.13    2.48
+  closest_point         1.00    0.95    0.94    0.83    0.86
+  collide_ball          1.00    1.01    0.78    0.64    0.54
+  collide_box           1.00    1.00    0.81    0.68    0.56
+  collide_ellipsoid     1.00    1.00    0.91    0.89    0.84
+  collide_point         1.00    0.92    0.78    0.78    0.56
+  collide_simplex       1.00    1.01    0.90    0.81    0.68
+  knn10                 1.00    0.77    0.79    0.57    0.54
+  pairs_ball            1.00    0.83    0.60    0.64    0.47
+  pairs_box             1.00    0.86    0.63    0.48    0.44
+  pairs_ellipsoid       1.00    0.94    0.86    0.73    0.80
+  pairs_point           1.00    0.99    0.51    0.32    0.32
+  pairs_simplex         1.00    1.05    0.98    0.92    0.96
+  self_pairs            1.00    0.96    0.63    0.36    0.36
+  geomean               1.00    0.95    0.79    0.67    0.64
+  memory B/object        424     232     136      88      64
+
+Ellipsoid tree of Ellipsoid, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.99    0.86    0.52    0.50
+  closest_ellipsoid     1.00    0.75    0.72    0.74    0.79
+  closest_pair          1.00    1.01    1.02    1.31    3.56
+  closest_point         1.00    0.70    0.77    0.77    0.83
+  collide_ball          1.00    0.96    1.19    0.76    0.80
+  collide_box           1.00    1.03    1.36    0.83    0.83
+  collide_ellipsoid     1.00    1.02    1.06    1.00    1.08
+  collide_point         1.00    1.01    1.84    1.10    1.35
+  collide_simplex       1.00    0.96    1.06    0.73    0.72
+  knn10                 1.00    0.63    0.59    0.54    0.53
+  pairs_ball            1.00    0.96    0.84    0.71    0.70
+  pairs_box             1.00    0.76    0.65    0.57    0.55
+  pairs_ellipsoid       1.00    0.93    0.83    0.76    0.66
+  pairs_point           1.00    0.78    0.58    0.55    0.52
+  pairs_simplex         1.00    0.86    0.80    0.82    0.76
+  self_pairs            1.00    0.94    0.76    0.69    0.68
+  geomean               1.00    0.88    0.89    0.75    0.80
+  memory B/object        312     192     132     102      87
+
+Ellipsoid tree of Ellipsoid, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.04    0.93    0.66    0.54
+  closest_ellipsoid     1.00    1.21    0.95    0.99    1.83
+  closest_pair          1.00    1.01    1.02    1.28    2.17
+  closest_point         1.00    1.02    1.08    1.01    1.43
+  collide_ball          1.00    1.14    0.90    0.81    0.81
+  collide_box           1.00    0.99    0.87    0.78    0.81
+  collide_ellipsoid     1.00    1.07    1.04    1.02    1.05
+  collide_point         1.00    0.89    0.99    1.04    1.30
+  collide_simplex       1.00    1.07    0.89    0.94    0.82
+  knn10                 1.00    1.19    0.64    0.67    1.31
+  pairs_ball            1.00    0.89    0.77    0.69    0.69
+  pairs_box             1.00    0.93    0.76    0.67    0.64
+  pairs_ellipsoid       1.00    0.98    0.81    0.75    0.70
+  pairs_point           1.00    0.69    0.58    0.72    0.83
+  pairs_simplex         1.00    1.18    1.10    1.00    1.07
+  self_pairs            1.00    0.92    0.78    0.98    0.82
+  geomean               1.00    1.00    0.87    0.86    0.98
+  memory B/object        512     320     224     176     152
+
+Ellipsoid tree of Point, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.92    0.77    0.87    0.62
+  closest_ellipsoid     1.00    0.94    1.28    0.91    0.98
+  closest_pair          1.00    0.66    0.47    1.08    0.79
+  closest_point         1.00    0.85    0.84    0.77    0.71
+  collide_ball          1.00    0.75    0.66    0.46    0.39
+  collide_box           1.00    0.83    0.96    0.79    0.67
+  collide_ellipsoid     1.00    0.98    1.06    0.88    0.92
+  collide_point         1.00    0.66    1.07    0.61    0.61
+  collide_simplex       1.00    1.03    0.94    0.83    0.81
+  knn10                 1.00    0.77    0.85    0.63    0.55
+  pairs_ball            1.00    0.70    0.57    0.43    0.38
+  pairs_box             1.00    0.72    0.64    0.59    0.65
+  pairs_ellipsoid       1.00    1.25    1.15    1.11    0.65
+  pairs_point           1.00    0.99    0.85    0.56    0.55
+  pairs_simplex         1.00    0.99    0.93    0.84    0.81
+  self_pairs            1.00    0.78    0.70    0.69    1.13
+  geomean               1.00    0.85    0.83    0.73    0.67
+  memory B/object        260     140      80      50      35
+
+Ellipsoid tree of Point, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    1.37    1.19    0.89    0.64
+  closest_ellipsoid     1.00    1.07    0.86    0.90    1.04
+  closest_pair          1.00    0.95    0.79    0.98    2.08
+  closest_point         1.00    1.12    0.78    0.71    0.67
+  collide_ball          1.00    1.17    0.85    0.65    0.74
+  collide_box           1.00    1.59    0.87    0.71    0.87
+  collide_ellipsoid     1.00    1.12    1.06    1.05    1.42
+  collide_point         1.00    1.53    1.19    0.99    1.12
+  collide_simplex       1.00    1.05    1.16    1.40    0.91
+  knn10                 1.00    1.45    0.53    0.45    0.41
+  pairs_ball            1.00    1.18    0.56    0.58    0.47
+  pairs_box             1.00    0.85    0.73    0.65    0.72
+  pairs_ellipsoid       1.00    0.87    0.78    0.72    0.74
+  pairs_point           1.00    0.92    1.19    0.77    0.76
+  pairs_simplex         1.00    1.66    1.02    0.85    0.88
+  self_pairs            1.00    0.81    0.88    0.80    1.13
+  geomean               1.00    1.14    0.88    0.79    0.84
+  memory B/object        412     220     124      76      52
+
+Ellipsoid tree of Simplex, 2D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.97    0.89    0.69    0.60
+  closest_ellipsoid     1.00    0.91    0.83    0.89    0.92
+  closest_pair          1.00    1.02    1.09    1.66    4.07
+  closest_point         1.00    0.93    0.91    0.94    1.06
+  collide_ball          1.00    1.02    0.96    1.12    1.25
+  collide_box           1.00    0.97    0.88    0.83    0.91
+  collide_ellipsoid     1.00    1.05    1.08    1.07    1.52
+  collide_point         1.00    1.06    1.05    1.28    1.29
+  collide_simplex       1.00    1.02    0.91    0.83    1.02
+  knn10                 1.00    0.81    0.72    1.28    0.74
+  pairs_ball            1.00    0.93    0.84    0.93    1.00
+  pairs_box             1.00    0.82    0.74    0.72    0.69
+  pairs_ellipsoid       1.00    1.00    0.94    0.91    0.95
+  pairs_point           1.00    0.92    0.75    0.76    0.78
+  pairs_simplex         1.00    1.06    0.92    0.92    0.89
+  self_pairs            1.00    0.95    0.94    0.85    0.96
+  geomean               1.00    0.96    0.90    0.96    1.04
+  memory B/object        372     252     192     162     147
+
+Ellipsoid tree of Simplex, 3D N=1e5   (time relative to leaf_size 1)
+  op                     B=1     B=2     B=4     B=8    B=16
+  build                 1.00    0.99    0.75    0.66    0.55
+  closest_ellipsoid     1.00    0.83    0.87    0.86    0.92
+  closest_pair          1.00    1.01    1.13    1.75    4.11
+  closest_point         1.00    0.94    0.99    0.98    1.16
+  collide_ball          1.00    1.03    0.96    0.92    0.95
+  collide_box           1.00    1.00    0.95    0.95    0.95
+  collide_ellipsoid     1.00    1.05    1.07    1.10    1.24
+  collide_point         1.00    0.96    0.97    1.06    1.27
+  collide_simplex       1.00    1.02    0.91    0.84    0.80
+  knn10                 1.00    0.93    0.96    0.84    0.90
+  pairs_ball            1.00    0.97    0.92    0.87    0.94
+  pairs_box             1.00    1.00    0.95    0.89    0.89
+  pairs_ellipsoid       1.00    1.01    0.99    0.97    0.95
+  pairs_point           1.00    0.84    0.67    0.58    0.58
+  pairs_simplex         1.00    1.03    1.02    0.99    0.99
+  self_pairs            1.00    1.02    1.02    1.07    1.10
+  geomean               1.00    0.98    0.94    0.93    1.01
+  memory B/object        620     428     332     284     260
